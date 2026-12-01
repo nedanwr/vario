@@ -71,6 +71,7 @@ vario migrate                   # create Vario's schema, if init did not (admini
 vario doctor                    # check configuration, source access, ClickHouse
 vario backfill --source t3code  # import existing history
 vario backfill --source claudecode  # likewise for Claude Code, if enabled
+vario backfill --source codex   # and for Codex, if enabled
 vario run                       # collect continuously in the foreground (Ctrl-C to stop)
 vario service install           # or: run in the background at login (macOS)
 vario status                    # cursor, spool, delivery and service state
@@ -78,9 +79,11 @@ vario status                    # cursor, spool, delivery and service state
 
 ## `vario init`
 
-The wizard asks for the **ClickHouse endpoint** (the HTTP(S) interface, default `http://localhost:8123`; plain `http://` to a remote host is refused unless you accept it) and then for one of two setup paths.
+The wizard asks for the **ClickHouse endpoint** (the HTTP(S) interface, default `http://localhost:8123`; plain `http://` to a remote host is refused unless you accept it) and then for one of three setup paths.
 
-**Guided setup** (recommended) signs in with an administrative account, which is not saved, and then:
+**Quick setup** (recommended, and the default for a new configuration) signs in with an administrative account, which is not saved, and provisions the standard layout without further questions: database `vario`, a dedicated user `vario` with a generated password (see step 2 below; it is not shown, and is saved to the password file), and Vario's schema. You review the planned changes once (step 4) and the login is verified (step 5). A database `vario` that already exists is reused. If user `vario` already exists, its privileges are inspected and its password is asked, as in step 2. Choosing _Change the selections_ in the review switches to custom guided setup.
+
+**Custom guided setup** signs in the same way and lets you choose everything:
 
 1. **Database**: use an existing database (picked from a list; system databases such as `system`, `default` and `INFORMATION_SCHEMA` are hidden unless you reveal them; long lists can be filtered; names can be entered manually if the account cannot list databases) or create a new one. An existing database with the chosen name is reused, never dropped or recreated.
 2. **Operational user**: create a dedicated user (default name `vario`, the default for new databases) or use an existing one. For a new user you type a password or leave it empty to have Vario generate one: 32 characters from `crypto/rand`. You can choose to see it once (for a password manager). It is never logged. The new user's password is written to a private file before the user is created and kept there until a saved configuration uses it (see [If setup is interrupted](#if-setup-is-interrupted)). Vario creates the user with a salted SHA-256 hash that it computes locally, so the password itself is never sent in a statement. For an existing user, Vario first inspects its grants (directly and through roles) and says whether the required privileges appear to be present, missing, or cannot be determined, for example because of partial revokes, non-default roles or no access to `system.grants`. If privileges are missing you can pick another user, display the required SQL, or authorize Vario to grant them. Users defined in server configuration files or LDAP, which cannot be changed with SQL, are labelled and are never offered grants. Vario never changes an existing user's password or authentication settings.
@@ -90,7 +93,7 @@ The wizard asks for the **ClickHouse endpoint** (the HTTP(S) interface, default 
 
 **Manually managed setup** uses an existing database and operational user without any administrative credentials. You enter the database, user and password; Vario can verify the login (read-only) and, if the database, user or privileges are missing, print the SQL an administrator needs to run. The schema is then created with `vario migrate` (by anyone with administrative credentials; `vario migrate --dry-run` shows its SQL).
 
-Both paths continue with the **collection mode** (metrics only by default; messages or full execution telemetry require typing `yes`, see [Privacy](privacy.md)), the **data sources** (T3 Code is detected automatically), and a **summary**. The summary shows the endpoint, database and operational user with how each was obtained, the password status (never the password), the privileges and schema status, the connection check, the collection mode, the sources and the configuration file. Only the operational configuration and password are saved. Changes made in ClickHouse were applied when you confirmed them; quitting or interrupting init says which ClickHouse changes, if any, remain. Init never installs or starts the background service.
+All paths continue with the **collection mode** (metrics only by default; messages or full execution telemetry require typing `yes`, see [Privacy](privacy.md)), the **data sources** (T3 Code is detected automatically), and a **summary**. The summary shows the endpoint, database and operational user with how each was obtained, the password status (never the password), the privileges and schema status, the connection check, the collection mode, the sources and the configuration file. Only the operational configuration and password are saved. Changes made in ClickHouse were applied when you confirmed them; quitting or interrupting init says which ClickHouse changes, if any, remain. Init never installs or starts the background service.
 
 ### If setup is interrupted
 

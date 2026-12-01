@@ -31,7 +31,7 @@ func TestInitInteractiveOffersDetectedClaudeCode(t *testing.T) {
 	cf := claudeFixture(t)
 	r := vario(t, answers(
 		unreachable, // endpoint
-		"2",         // manually managed setup
+		"3",         // manually managed setup
 		"vario",     // database
 		"default",   // operational user
 		"",          // password
@@ -68,7 +68,7 @@ func TestInitWithoutClaudeCodeDoesNotAsk(t *testing.T) {
 	isolate(t)
 	// Not installed: listed, but no question is asked (the scripted answers
 	// of earlier versions stay valid).
-	r := vario(t, answers(unreachable, "2", "vario", "default", "", "n", "1", "n", ""), "init")
+	r := vario(t, answers(unreachable, "3", "vario", "default", "", "n", "1", "n", ""), "init")
 	if r.code != 0 || !strings.Contains(r.stdout, "[ ] Claude Code — not detected") || strings.Contains(r.stdout, "Enable Claude Code") {
 		t.Fatalf("init: %+v", r)
 	}

@@ -51,7 +51,7 @@ func TestServiceAndCLIShareStateDirectory(t *testing.T) {
 
 	for name, init := range map[string]func() result{
 		"interactive": func() result {
-			return vario(t, answers(unreachable, "2", "vario", "default", "", "n", "", "", "", ""), "init", "--t3code-path", fix.Path)
+			return vario(t, answers(unreachable, "3", "vario", "default", "", "n", "", "", "", ""), "init", "--t3code-path", fix.Path)
 		},
 		"non-interactive": func() result {
 			return vario(t, "", "init", "--non-interactive", "--force", "--clickhouse-url", unreachable, "--skip-connection-check", "--t3code-path", fix.Path)

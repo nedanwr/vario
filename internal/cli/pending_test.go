@@ -19,7 +19,7 @@ import (
 // applying the plan.
 func guidedUntilApplied(url string) []string {
 	return []string{
-		url, "", "", "adminpw", // endpoint, guided, administrative user and password
+		url, "2", "", "adminpw", // endpoint, guided, administrative user and password
 		"2", "", // create database vario
 		"", "", "", "", // create user vario, generate its password, do not show it
 		"", // create the schema
@@ -217,9 +217,9 @@ func TestInitResumesWhenUserWasNotCreated(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := vario(t, answers(
-		"",                    // finish the setup with this user
-		"",                    // the login fails: continue with the connection setup
-		"", "", "", "adminpw", // keep the endpoint, guided, administrative credentials
+		"",                     // finish the setup with this user
+		"",                     // the login fails: continue with the connection setup
+		"", "2", "", "adminpw", // keep the endpoint, guided, administrative credentials
 		"2", "", // create database vario
 		"", "", // create user vario
 		"",                 // use the kept password

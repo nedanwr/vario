@@ -11,6 +11,7 @@ import (
 	"github.com/nedanwr/vario/internal/privacy"
 	"github.com/nedanwr/vario/internal/sources"
 	"github.com/nedanwr/vario/internal/sources/claudecode"
+	"github.com/nedanwr/vario/internal/sources/codex"
 	"github.com/nedanwr/vario/internal/sources/t3code"
 )
 
@@ -43,6 +44,12 @@ var sourceKinds = []sourceKind{
 		defaults: claudecode.DefaultPaths, detect: claudecode.Detect, id: claudecode.SourceID,
 		open:    func(path string, p *privacy.Policy, n int) sources.Source { return claudecode.New(path, p, n) },
 		summary: claudecode.Summary, firstExisting: true,
+	},
+	{
+		kind: config.SourceCodex, name: "Codex", pathHelp: "Codex's home directory (~/.codex, or $CODEX_HOME)",
+		defaults: codex.DefaultPaths, detect: codex.Detect, id: codex.SourceID,
+		open:    func(path string, p *privacy.Policy, n int) sources.Source { return codex.New(path, p, n) },
+		summary: codex.Summary, firstExisting: true,
 	},
 }
 

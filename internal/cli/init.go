@@ -30,6 +30,8 @@ type initOptions struct {
 	noT3           bool
 	claudePath     string
 	noClaude       bool
+	codexPath      string
+	noCodex        bool
 	skipCheck      bool
 	dataDir        string
 
@@ -55,11 +57,14 @@ ClickHouse access uses two kinds of credentials:
   operational     a restricted user that the collector, backfill and the
                   background service use; its password is saved
 
-Guided setup signs in with an administrative account, lets you pick an
+Quick setup, the default for a new configuration, signs in with an
+administrative account and creates database vario, a restricted user vario
+with a generated password and the schema, after one review of the changes.
+Custom guided setup signs in the same way and lets you pick an
 existing database or create one, pick an existing user or create a dedicated
 one (with a generated password if you like), shows every change it would make
 and applies it only after you confirm. Manually managed setup uses an existing
-database and operational user without administrative credentials. Either way,
+database and operational user without administrative credentials. In every case,
 the operational login is verified before saving.
 
 The password of a user created by guided setup is kept in
@@ -99,6 +104,8 @@ with 'vario migrate'.`,
 	f.BoolVar(&o.noT3, "no-t3code", false, "do not enable the T3 Code source")
 	f.StringVar(&o.claudePath, "claudecode-path", "", "Claude Code's configuration directory (~/.claude) or its projects directory")
 	f.BoolVar(&o.noClaude, "no-claudecode", false, "do not enable the Claude Code source")
+	f.StringVar(&o.codexPath, "codex-path", "", "Codex's home directory (~/.codex)")
+	f.BoolVar(&o.noCodex, "no-codex", false, "do not enable the Codex source")
 	f.BoolVar(&o.skipCheck, "skip-connection-check", false, "do not verify the operational ClickHouse login")
 	f.StringVar(&o.dataDir, "data-dir", "", "directory for the spool and state (default ~/.vario/data)")
 	return cmd
@@ -289,9 +296,9 @@ func (w *wizard) unsavedUsers() []string {
 func (w *wizard) welcome() {
 	w.printf(`Welcome to Vario — observe everything AI.
 
-Vario reads AI activity recorded by applications on this computer (T3 Code
-and Claude Code): token usage and, if you choose, conversations and tool
-executions.
+Vario reads AI activity recorded by applications on this computer (T3 Code,
+Claude Code and Codex): token usage and, if you choose, conversations and
+tool executions.
 It stores that data in a ClickHouse database you choose, and nowhere else.
 Vario sends no telemetry to its developers. You decide what is collected and
 where it goes, and can change both later with `+"`vario config`"+`.
@@ -496,8 +503,12 @@ func (w *wizard) stepSources() error {
 	if err := w.stepSource(lookupKindMust(config.SourceT3Code), w.o.t3Path, true); err != nil {
 		return err
 	}
-	// Claude Code is only offered when it is installed, configured or named.
-	return w.stepSource(lookupKindMust(config.SourceClaudeCode), w.o.claudePath, false)
+	// Claude Code and Codex are only offered when they are installed,
+	// configured or named.
+	if err := w.stepSource(lookupKindMust(config.SourceClaudeCode), w.o.claudePath, false); err != nil {
+		return err
+	}
+	return w.stepSource(lookupKindMust(config.SourceCodex), w.o.codexPath, false)
 }
 
 func lookupKindMust(kind string) sourceKind {
@@ -565,7 +576,7 @@ func (w *wizard) stepSource(k sourceKind, flagPath string, always bool) error {
 		def = sc.Path
 	}
 	label = k.name + " database path"
-	if k.kind == config.SourceClaudeCode {
+	if k.kind == config.SourceClaudeCode || k.kind == config.SourceCodex {
 		label = k.name + " data directory"
 	}
 	for {
@@ -686,7 +697,7 @@ func (w *wizard) nonInteractiveSources(fresh bool) error {
 		kind string
 		path string
 		off  bool
-	}{{config.SourceT3Code, o.t3Path, o.noT3}, {config.SourceClaudeCode, o.claudePath, o.noClaude}} {
+	}{{config.SourceT3Code, o.t3Path, o.noT3}, {config.SourceClaudeCode, o.claudePath, o.noClaude}, {config.SourceCodex, o.codexPath, o.noCodex}} {
 		k := lookupKindMust(x.kind)
 		switch {
 		case x.off:

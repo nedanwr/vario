@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -203,7 +204,7 @@ var keys = append([]Key{
 	boolKey("clickhouse.allow_insecure_http", "allow plain http:// to remote hosts", func(c *Config) *bool { return &c.ClickHouse.AllowInsecureHTTP }),
 
 	intKey("spool.max_size_mb", "upper bound for undelivered data on disk", func(c *Config) *int { return &c.Spool.MaxSizeMB }),
-}, append(sourceKeys(SourceT3Code), sourceKeys(SourceClaudeCode)...)...)
+}, slices.Concat(sourceKeys(SourceT3Code), sourceKeys(SourceClaudeCode), sourceKeys(SourceCodex))...)
 
 // Keys lists every supported key in file order.
 func Keys() []Key { return keys }

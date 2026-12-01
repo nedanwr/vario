@@ -65,7 +65,7 @@ func isolateHome(t *testing.T) string {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	for _, k := range []string{config.EnvConfig, config.EnvHome, config.EnvPassword, "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME"} {
+	for _, k := range []string{config.EnvConfig, config.EnvHome, config.EnvPassword, "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME", "CODEX_HOME"} {
 		t.Setenv(k, "")
 		os.Unsetenv(k)
 	}

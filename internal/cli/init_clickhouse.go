@@ -18,20 +18,33 @@ func (w *wizard) connectionSteps() error {
 		if err := w.stepEndpoint(); err != nil {
 			return err
 		}
+		// Quick setup is the default for a fresh configuration; an existing
+		// one defaults to the setup that lets you review its choices.
+		def := 0
+		switch {
+		case w.setup == "manual":
+			def = 2
+		case w.orig != nil:
+			def = 1
+		}
 		c, err := w.p.choose("How should Vario set up its ClickHouse access?", []string{
-			"Guided setup — sign in with an administrative account (not saved) to choose or create the database and a restricted Vario user",
+			"Quick setup (recommended) — sign in with an administrative account (not saved); Vario creates database vario, a restricted user vario with a generated password, and its schema",
+			"Custom guided setup — sign in with an administrative account (not saved) to choose or create the database and user yourself",
 			"Manually managed — use an existing database and operational user; no administrative credentials needed",
-		}, map[bool]int{true: 1, false: 0}[w.setup == "manual"])
+		}, def)
 		if err != nil {
 			return err
 		}
 		w.printf("\n")
-		if c == 0 {
+		switch c {
+		case 0:
+			err = w.quickSetup()
+		case 1:
 			err = w.guidedSetup()
-			if errors.Is(err, errManual) {
-				err = w.manualSetup()
-			}
-		} else {
+		default:
+			err = w.manualSetup()
+		}
+		if errors.Is(err, errManual) {
 			err = w.manualSetup()
 		}
 		if errors.Is(err, errBack) {
@@ -89,7 +102,9 @@ type userChoice struct {
 	assessed *clickhouse.GrantAssessment
 }
 
-func (w *wizard) guidedSetup() error {
+// signInAdmin signs in with administrative credentials, or reuses the
+// account signed in earlier in this run.
+func (w *wizard) signInAdmin() error {
 	if w.admin != nil {
 		ok, err := w.p.confirm(fmt.Sprintf("Continue as administrative user %s?", w.admin.User()), true)
 		if err != nil {
@@ -108,6 +123,83 @@ func (w *wizard) guidedSetup() error {
 		w.admin, w.adminUser = admin, admin.User()
 	}
 	w.setup = "guided"
+	return nil
+}
+
+func (w *wizard) guidedSetup() error {
+	if err := w.signInAdmin(); err != nil {
+		return err
+	}
+	return w.guidedLoop()
+}
+
+// quickSetup provisions the recommended layout — database vario, a dedicated
+// user vario with a generated password, and the schema — after a single
+// review of the planned changes. Anything unusual (a database or user that
+// already exists, a schema that cannot be inspected) is handled by the
+// regular guided steps, and choosing "Change the selections" in the review
+// switches to custom guided setup.
+func (w *wizard) quickSetup() error {
+	if err := w.signInAdmin(); err != nil {
+		return err
+	}
+	const name = "vario"
+	db := name
+	w.creating = ""
+	w.printf("Quick setup: database %s, user %s, Vario's schema.\n\n", db, name)
+
+	exists, err := w.databaseExists(db)
+	if err != nil {
+		w.printf("  Whether database %s exists cannot be checked (%v); choose it yourself.\n\n", db, err)
+		return w.guidedLoop()
+	}
+	var uc userChoice
+	ctx, cancel := context.WithTimeout(w.ctx, checkTimeout(w.cfg.ClickHouse))
+	_, userExists, lerr := w.admin.LookupUser(ctx, name)
+	cancel()
+	switch {
+	case lerr != nil:
+		w.printf("  Whether user %s exists cannot be checked (%v); choose it yourself.\n\n", name, lerr)
+		return w.guidedLoop()
+	case userExists:
+		w.printf("User %s already exists; Vario does not change existing users' credentials.\n\n", name)
+		if uc, err = w.existingUser(db, name); errors.Is(err, errBack) {
+			return w.guidedLoop()
+		} else if err != nil {
+			return err
+		}
+	default:
+		if ok, err := w.offerPending(name); err != nil {
+			return err
+		} else if !ok {
+			pw, err := clickhouse.GeneratePassword()
+			if err != nil {
+				return err
+			}
+			w.pwAction, w.pwValue, w.pwGenerated = pwSet, pw, true
+		}
+		uc = userChoice{name: name, create: true, grants: clickhouse.GrantPlan(name, db, clickhouse.OperationalRequirements())}
+	}
+	schema, err := w.planSchemaSteps(db, false)
+	if errors.Is(err, errBack) {
+		return w.guidedLoop()
+	}
+	if err != nil {
+		return err
+	}
+	if uc.create && w.pwGenerated {
+		w.printf("A random 32-character password is generated for %s. It is saved for Vario in %s\n(readable only by you) and never printed in logs.\n\n",
+			name, config.DisplayPath(w.cfg.PasswordPath()))
+	}
+	back, err := w.provision(db, exists, uc, schema)
+	if err != nil || !back {
+		return err
+	}
+	return w.guidedLoop()
+}
+
+// guidedLoop lets the user choose the database and user, then provisions them.
+func (w *wizard) guidedLoop() error {
 	for {
 		w.creating = ""
 		db, exists, err := w.chooseDatabase()
@@ -121,44 +213,46 @@ func (w *wizard) guidedSetup() error {
 		if err != nil {
 			return err
 		}
-		schema, err := w.planSchema(db)
+		schema, err := w.planSchemaSteps(db, true)
 		if errors.Is(err, errBack) {
 			continue
 		}
 		if err != nil {
 			return err
 		}
-		plan := &clickhouse.Plan{Database: db}
-		if !exists {
-			plan.Steps = append(plan.Steps, clickhouse.CreateDatabaseStep(db))
-		}
-		plan.Append(schema)
-		if uc.create {
-			step, err := clickhouse.CreateUserStep(uc.name, w.pwValue, db)
-			if err != nil {
-				return err
-			}
-			plan.Steps = append(plan.Steps, step)
-			w.creating = uc.name
-		}
-		plan.Append(uc.grants)
-		back, err := w.confirmAndApply(plan)
+		back, err := w.provision(db, exists, uc, schema)
 		if err != nil {
 			return err
 		}
-		if back {
-			continue
+		if !back {
+			return nil
 		}
-		w.cfg.ClickHouse.Database, w.cfg.ClickHouse.Username = db, uc.name
-		w.recordStates(db, exists, uc, schema)
-		if back, err = w.verifyOperational(); err != nil {
-			return err
-		}
-		if back {
-			continue
-		}
-		return nil
 	}
+}
+
+// provision reviews and applies the plan for db and uc, then verifies the
+// operational login. back is set when the user wants to change the selections.
+func (w *wizard) provision(db string, exists bool, uc userChoice, schema *clickhouse.Plan) (back bool, err error) {
+	plan := &clickhouse.Plan{Database: db}
+	if !exists {
+		plan.Steps = append(plan.Steps, clickhouse.CreateDatabaseStep(db))
+	}
+	plan.Append(schema)
+	if uc.create {
+		step, err := clickhouse.CreateUserStep(uc.name, w.pwValue, db)
+		if err != nil {
+			return false, err
+		}
+		plan.Steps = append(plan.Steps, step)
+		w.creating = uc.name
+	}
+	plan.Append(uc.grants)
+	if back, err = w.confirmAndApply(plan); err != nil || back {
+		return back, err
+	}
+	w.cfg.ClickHouse.Database, w.cfg.ClickHouse.Username = db, uc.name
+	w.recordStates(db, exists, uc, schema)
+	return w.verifyOperational()
 }
 
 func (w *wizard) recordStates(db string, existed bool, uc userChoice, schema *clickhouse.Plan) {
@@ -656,9 +750,10 @@ func (w *wizard) existingPassword(user string) error {
 	return nil
 }
 
-// planSchema returns the schema steps for db, or nil when the user prefers
-// to provision the schema separately.
-func (w *wizard) planSchema(db string) (*clickhouse.Plan, error) {
+// planSchemaSteps returns the schema steps for db, or nil when the user
+// prefers to provision the schema separately. With ask unset the schema is
+// included without asking (it is still reviewed with the rest of the plan).
+func (w *wizard) planSchemaSteps(db string, ask bool) (*clickhouse.Plan, error) {
 	ctx, cancel := context.WithTimeout(w.ctx, checkTimeout(w.cfg.ClickHouse))
 	plan, err := w.admin.ForDatabase(db).PlanSchema(ctx)
 	cancel()
@@ -689,6 +784,10 @@ func (w *wizard) planSchema(db string) (*clickhouse.Plan, error) {
 	if steps.Empty() {
 		w.printf("  ✓ up to date; nothing to create\n\n")
 		return nil, nil
+	}
+	if !ask {
+		w.printf("\n")
+		return steps, nil
 	}
 	ok, err := w.p.confirm(fmt.Sprintf("Create or update Vario's schema (%d steps) with the administrative account now? (recommended)", len(steps.Steps)), true)
 	if err != nil {

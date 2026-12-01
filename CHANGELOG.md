@@ -4,6 +4,27 @@ Notable changes to Vario are listed here. Versions follow [Semantic Versioning](
 
 ## [Unreleased]
 
+Adds Codex as a third source. No schema migration or configuration change is needed: an existing installation keeps collecting as before, and Codex is collected only once you enable it (`vario sources add codex`; `vario doctor` mentions it when Codex is installed).
+
+### Added
+
+- **Codex source** (`codex`): collects the session rollouts of the Codex CLI, IDE extension and desktop app (`~/.codex`, or `$CODEX_HOME`), active, archived and compressed (`.jsonl.zst`), including subagents, into the existing tables: conversations, runs (turns), messages, tool calls with exit codes, reasoning summaries, errors, compactions, raw events and token usage per API response (each response counted once, in both the current rollout format and the earlier one). Enable it with `vario init` (offered when detected) or `vario sources add codex`, import history with `vario backfill --source codex`. See [docs/codex.md](docs/codex.md).
+- **No double counting with T3 Code.** T3 Code runs Codex through `codex app-server`, so its Codex threads are also Codex rollouts. T3 Code's database records them in full, including the usage of their subagents and of delegated tasks, so the Codex source skips every rollout whose originator is T3 Code. `codex` sessions started from a shell inside T3 Code record their own originator and are collected. This attribution does not depend on whether T3 Code is enabled, and `vario doctor` warns when it is not. See [Threads run by T3 Code](docs/codex.md#threads-run-by-t3-code).
+- `vario doctor` checks Codex rollouts for unreadable or undecompressable files and malformed lines.
+- `vario init` flags `--codex-path` and `--no-codex`.
+
+### Changed
+
+- **Quicker `vario init`.** A new _Quick setup_, the default for a new configuration, signs in with an administrative account and creates database `vario`, a restricted user `vario` with a generated password and Vario's schema after a single review of the planned changes. It replaces about a dozen database, user, password and schema questions. The previous guided setup is still available as _Custom guided setup_. In the setup menu, _Manually managed_ moves from option 2 to option 3.
+
+### Privacy
+
+- The collection modes apply to Codex as to the other sources. In the default `metrics` mode no prompt, reply, reasoning summary, tool input or output, branch, path, file name or agent task path is collected from rollouts. The `session_meta` line (account ids and the system prompt) is never collected, in any mode, and encrypted reasoning is never decrypted.
+
+### Known limitations
+
+- Codex thread titles are not collected. A T3 Code thread resumed in the Codex CLI is attributed to T3 Code as a whole. The full list is in [docs/codex.md](docs/codex.md#known-limitations).
+
 ## [0.1.0-beta.3]
 
 Adds Claude Code as a second source. No schema migration or configuration change is needed: an existing installation keeps collecting T3 Code as before, and Claude Code is collected only once you enable it (`vario sources add claudecode`; `vario doctor` mentions it when Claude Code is installed).

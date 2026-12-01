@@ -85,3 +85,10 @@ path = "~/.t3/userdata/statev2.sqlite"
 kind = "claudecode"
 enabled = true
 path = "~/.claude/projects"
+
+# Codex session rollouts (CLI, IDE extension and app). path may be Codex's
+# home directory (~/.codex, or $CODEX_HOME) or its sessions directory.
+[[sources]]
+kind = "codex"
+enabled = true
+path = "~/.codex"
