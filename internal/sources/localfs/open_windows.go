@@ -1,6 +1,6 @@
 //go:build windows
 
-package claudecode
+package localfs
 
 import (
 	"os"
@@ -9,9 +9,10 @@ import (
 	"syscall"
 )
 
-// openShared opens a file for reading while letting Claude Code keep
-// writing, renaming and deleting it (os.Open does not share deletion).
-func openShared(path string) (*os.File, error) {
+// OpenShared opens a file for reading while letting the application that
+// writes it keep writing, renaming and deleting it (os.Open does not share
+// deletion).
+func OpenShared(path string) (*os.File, error) {
 	p, err := syscall.UTF16PtrFromString(extendedPath(path))
 	if err != nil {
 		return nil, &os.PathError{Op: "open", Path: path, Err: err}
