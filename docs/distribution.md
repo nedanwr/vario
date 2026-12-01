@@ -204,19 +204,27 @@ Follow [Development → Releases](development.md#releases) for the changelog, ch
 
 ## Moving to a custom domain
 
-The R2 publishing path is already in the repository and tested (`scripts/release/r2-publish.sh`, `test-r2-publish.sh`, and the `r2` and `promote` jobs). The workflow's `DOWNLOAD_BASE_URL` is currently `https://downloads.vario.nedanwr.dev`. It cannot be `https://vario.nedanwr.dev`, which is the website's Worker; change it if the download host ends up being another one. To switch:
+The R2 publishing path is already in the repository and tested (`scripts/release/r2-publish.sh`, `test-r2-publish.sh`, and the `r2` and `promote` jobs). The workflow's `DOWNLOAD_BASE_URL` is currently `https://downloads.vario.nedanwr.dev`. It cannot be `https://vario.nedanwr.dev`, which is the website's Worker; change it if the download host ends up being another one.
+
+The switch is staged, because the installers' default is public as soon as it reaches `master`: the website serves the installers from `master` on every push, and `raw.githubusercontent.com` does too. An installer that defaults to an empty mirror fails, since `channels/beta.txt` does not exist yet. So GitHub stays the default until the mirror holds a release and its channel files, and the switched installers have installed from it.
 
 1. **Cloudflare**: set up the bucket, custom domain and token as in [R2 and DNS](#r2-and-dns).
 2. **GitHub**: create the `release` environment with its secrets and variables, as in [GitHub environment](#github-environment).
-3. **Workflow**: set `DOWNLOAD_BASE_URL` in `.github/workflows/release.yml` to the download host, e.g. `https://downloads.<domain>`.
-4. **Installers**: in both scripts, change the "Download source" block.
+3. **Workflow**: set `DOWNLOAD_BASE_URL` in `.github/workflows/release.yml` to the download host, e.g. `https://downloads.<domain>`. On its own this changes nothing: `r2` and `promote` stay off while the installers default to `github`.
+4. **Installers, on a branch**: in both scripts, change the "Download source" block. **Do not merge this to `master` yet.**
    - Set `DEFAULT_SOURCE` / `$DefaultSource` to the same URL.
    - Update `INSTALL_SH_COMMAND`, `INSTALL_PS1_COMMAND` and `$InstallShCommand`, and the usage comments at the top of each file.
    - In `scripts/release/test-installers.sh`, update the "Defaults" check, which pins `github` on purpose.
-   - Then `build` turns on `r2` and `promote`, and refuses to release if the two installers disagree.
-5. **Install commands**: nothing to change. The website keeps serving the installers from `master`, which then download from the mirror. The `promote` job also publishes the root `install.sh` and `install.ps1` on the download host.
-6. **Older releases**: releases published before the switch exist only on GitHub. To make them installable from the mirror, download each release's assets from GitHub and run `TAG=<tag> DIST_DIR=<assets> INSTALLERS_DIR=<scripts> scripts/release/r2-publish.sh upload` with the R2 credentials. The checksums must match the GitHub assets. Then run `promote` for the newest one. Otherwise, only releases made after the switch are on the mirror, and `--version` for older ones must use `--source github`.
-7. GitHub Releases stay as a second copy: `publish` keeps attaching the same files. The website's commands and the old `raw.githubusercontent.com` ones keep working, because the installer on `master` then downloads from the mirror.
+5. **Seed the mirror** with the newest published release, and any older ones that should stay installable with `--version`. For each, download its assets from GitHub and, with the R2 credentials, run `TAG=<tag> DIST_DIR=<assets> INSTALLERS_DIR=<branch>/scripts scripts/release/r2-publish.sh upload`, then the same with `promote`. Run `promote` for the newest last; it creates `channels/*.txt` and the root installers.
+   - `INSTALLERS_DIR` must be the branch's switched installers: `r2-publish.sh` refuses installers that do not download from the mirror. The mirror's `releases/<tag>/install.*` of a seeded release are therefore not the copies attached on GitHub.
+   - The checksums must match the GitHub assets. Older releases that are not seeded can only be installed with `--source github`.
+6. **Validate** before anything public changes:
+   - The [mirror pre-launch checks](#mirror-pre-launch-checks), and `curl -fsS https://<download host>/channels/beta.txt` prints the seeded tag.
+   - On clean accounts, run the branch's `scripts/install.sh` (macOS, Linux) and `scripts/install.ps1` (Windows) without options: they must install the seeded tag from the mirror. Repeat with `--version <tag>`.
+   - If anything fails, fix the mirror and validate again. Nothing public has changed: `master`, the website and the existing commands still use GitHub.
+7. **Switch**: merge the branch to `master` as part of the next release and push its tag. `build` turns on `r2` and `promote`, and refuses to release if the two installers disagree. `r2` uploads and verifies the release on the mirror before `publish`, and `promote` moves the channels after it.
+8. **Install commands**: nothing to change. The website keeps serving the installers from `master`, which now download from the seeded mirror. The `promote` job also publishes the root `install.sh` and `install.ps1` on the download host.
+9. GitHub Releases stay as a second copy: `publish` keeps attaching the same files. The website's commands and the old `raw.githubusercontent.com` ones keep working, because the installer on `master` then downloads from the mirror.
 
 ### Mirror layout
 
@@ -225,7 +233,7 @@ The R2 publishing path is already in the repository and tested (`scripts/release
 | `releases/<tag>/vario_<version>_<os>_<arch>.tar.gz` | macOS and Linux archives                                        | never                      | `public, max-age=31536000, immutable` |
 | `releases/<tag>/vario_<version>_windows_<arch>.zip` | Windows archives                                                | never                      | same                                  |
 | `releases/<tag>/checksums.txt`                      | SHA-256 of the six archives (`sha256sum` format)                | never                      | same                                  |
-| `releases/<tag>/install.sh`, `install.ps1`          | the installers as they were at `<tag>`                          | never                      | same                                  |
+| `releases/<tag>/install.sh`, `install.ps1`          | the installers as they were at `<tag>` (for a seeded release, the switched ones) | never                      | same                                  |
 | `channels/beta.txt`, `channels/stable.txt`          | one line: the channel's current tag                             | moved forward by `promote` | `public, max-age=60`                  |
 | `install.sh`, `install.ps1`                         | installers of the newest release on any channel                 | updated by `promote`       | `public, max-age=300`                 |
 
@@ -255,7 +263,7 @@ R2 does not accept GitHub's OIDC tokens, so the token is long-lived. Its exposur
 
 ### Mirror pre-launch checks
 
-- [ ] `curl -sI https://<download host>/channels/beta.txt` returns 404 from Cloudflare before the first mirrored release: no TLS or DNS error, and no redirect. Plain `http://` does not serve content.
+- [ ] `curl -sI https://<download host>/channels/beta.txt` returns 404 from Cloudflare before the mirror is seeded: no TLS or DNS error, and no redirect. Plain `http://` does not serve content.
 - [ ] The bucket's `r2.dev` URL is disabled, and the token cannot access other buckets.
 - [ ] R2 honours create-only uploads. Run this twice; the second call must fail with `PreconditionFailed`:
 
