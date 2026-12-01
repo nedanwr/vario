@@ -31,6 +31,8 @@ type prompter struct {
 	notice   string
 	hidden   *term.State // terminal state to restore while echo is off
 	hiddenFd int
+	// cursorHidden is set while an arrow-key menu hides the cursor.
+	cursorHidden bool
 }
 
 func newPrompter(in io.Reader, w io.Writer, interactive bool) *prompter {
@@ -211,6 +213,10 @@ func (p *prompter) interrupted() {
 	if p.hidden != nil {
 		_ = term.Restore(p.hiddenFd, p.hidden)
 		p.hidden = nil
+	}
+	if p.cursorHidden {
+		fmt.Fprint(p.w, "\x1b[?25h")
+		p.cursorHidden = false
 	}
 	fmt.Fprintln(p.w)
 	if p.notice != "" {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 func TestSelectOptionKeys(t *testing.T) {
@@ -113,5 +114,63 @@ func TestSelectOptionScrolls(t *testing.T) {
 	// Each redraw moves up over exactly what the previous one drew (10 rows).
 	if strings.Contains(s, "\x1b[11A") || !strings.Contains(s, "\x1b[10A") {
 		t.Fatalf("redraw height is wrong:\n%q", s)
+	}
+}
+
+func TestSelectOptionSplitEscapeSequences(t *testing.T) {
+	opts := []string{"one", "two", "three"}
+	for _, tc := range []struct {
+		name, keys string
+		want       int
+	}{
+		{"down then enter, one byte per read", "\x1b[B\r", 1},
+		{"modified arrow keys skip their parameters", "\x1b[1;5B\r", 1},
+		{"a lone Escape is ignored and the next key handled", "\x1bj\r", 1},
+		{"a lone Escape before Enter", "\x1b\r", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out bytes.Buffer
+			r := bufio.NewReader(iotest.OneByteReader(strings.NewReader(tc.keys)))
+			got, err := selectOption(r, &out, opts, 0, 80, 0, false, func() { t.Fatal("unexpected interrupt") })
+			if err != nil || got != tc.want {
+				t.Fatalf("got %d, %v; want %d", got, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestFitsWindow(t *testing.T) {
+	long := strings.Repeat("x", 100) // 7 rows at width 16
+	if !fitsWindow([]string{"a", long}, 16, 20) {
+		t.Fatal("a list that fits without scrolling must use the menu")
+	}
+	opts := make([]string, 30)
+	for i := range opts {
+		opts[i] = "db"
+	}
+	if !fitsWindow(opts, 16, 10) {
+		t.Fatal("short options must scroll")
+	}
+	opts[5] = long
+	if fitsWindow(opts, 16, 8) {
+		t.Fatal("an option taller than the window must fall back to typed numbers")
+	}
+}
+
+func TestInterruptedShowsHiddenCursor(t *testing.T) {
+	prev := exitProcess
+	exitProcess = func(int) {}
+	t.Cleanup(func() { exitProcess = prev })
+	var out bytes.Buffer
+	p := newPrompter(strings.NewReader(""), &out, true)
+	p.interrupted()
+	if strings.Contains(out.String(), "\x1b[?25h") {
+		t.Fatalf("outside a menu no cursor sequence may be written: %q", out.String())
+	}
+	out.Reset()
+	p.cursorHidden = true
+	p.interrupted()
+	if !strings.HasPrefix(out.String(), "\x1b[?25h") || p.cursorHidden {
+		t.Fatalf("an interrupted menu must show the cursor again: %q", out.String())
 	}
 }

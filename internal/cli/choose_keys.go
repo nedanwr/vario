@@ -23,7 +23,7 @@ func (p *prompter) chooseKeys(options []string, def int) (idx int, ok bool, err 
 		return 0, false, nil
 	}
 	width, height, serr := term.GetSize(int(out.Fd()))
-	if serr != nil || width <= 0 || height < 6 {
+	if serr != nil || width <= 0 || height < 6 || !fitsWindow(options, width, height-3) {
 		return 0, false, nil
 	}
 	fd := int(in.Fd())
@@ -31,9 +31,10 @@ func (p *prompter) chooseKeys(options []string, def int) (idx int, ok bool, err 
 	if rerr != nil {
 		return 0, false, nil
 	}
-	// Record the state so that an interrupt restores the terminal.
+	// Record the state so that an interrupt (Ctrl-C, SIGTERM) restores the
+	// terminal and shows the cursor that the menu hides.
 	p.mu.Lock()
-	p.hidden, p.hiddenFd = st, fd
+	p.hidden, p.hiddenFd, p.cursorHidden = st, fd, true
 	p.mu.Unlock()
 	restore := func() {
 		p.mu.Lock()
@@ -41,6 +42,7 @@ func (p *prompter) chooseKeys(options []string, def int) (idx int, ok bool, err 
 			_ = term.Restore(fd, p.hidden)
 			p.hidden = nil
 		}
+		p.cursorHidden = false // selectOption shows it again when it returns
 		p.mu.Unlock()
 	}
 	defer restore()
@@ -92,31 +94,37 @@ func selectOption(r *bufio.Reader, w io.Writer, options []string, def, width, ma
 	fmt.Fprint(w, "\x1b[?25l") // hide the cursor while the menu is shown
 	defer fmt.Fprint(w, "\x1b[?25h")
 	draw()
+	// Escape sequences are parsed one byte at a time, so a sequence split
+	// across reads (a slow or remote terminal) is still recognized. A lone
+	// Escape is ignored: the key after it is handled as usual.
+	const (
+		escNone  = iota
+		escStart // ESC read
+		escSeq   // ESC [ or ESC O read, waiting for the final byte
+	)
+	esc := escNone
 	for {
 		b, err := r.ReadByte()
 		if err != nil {
 			fmt.Fprint(w, "\r\n")
 			return 0, errInputEnded
 		}
-		switch {
-		case b == '\r' || b == '\n':
-			return cur, nil
-		case b == keyCtrlC:
-			fmt.Fprint(w, "\x1b[?25h")
-			interrupt()
-			return 0, errInputEnded // only reached if interrupt returns (tests)
-		case b == keyCtrlD:
-			fmt.Fprint(w, "\r\n")
-			return 0, errInputEnded
-		case b == keyEsc:
-			// Arrow keys arrive as ESC [ A or ESC O A. A lone Escape is ignored.
-			if r.Buffered() < 2 {
+		switch esc {
+		case escStart:
+			esc = escNone
+			if b == '[' || b == 'O' {
+				esc = escSeq
 				continue
 			}
-			if b2, _ := r.ReadByte(); b2 != '[' && b2 != 'O' {
-				continue
+		case escSeq:
+			if b >= 0x20 && b <= 0x3f {
+				continue // parameter or intermediate byte, e.g. ESC [ 1 ; 5 A
 			}
-			switch b3, _ := r.ReadByte(); b3 {
+			esc = escNone
+			if b < 0x40 || b > 0x7e {
+				break // not a valid sequence: handle the byte as a key
+			}
+			switch b {
 			case 'A':
 				cur = (cur - 1 + len(options)) % len(options)
 			case 'B':
@@ -129,6 +137,21 @@ func selectOption(r *bufio.Reader, w io.Writer, options []string, def, width, ma
 				continue
 			}
 			digits = ""
+			draw()
+			continue
+		}
+		switch {
+		case b == '\r' || b == '\n':
+			return cur, nil
+		case b == keyCtrlC:
+			interrupt()             // shows the cursor again before exiting
+			return 0, errInputEnded // only reached if interrupt returns (tests)
+		case b == keyCtrlD:
+			fmt.Fprint(w, "\r\n")
+			return 0, errInputEnded
+		case b == keyEsc:
+			esc = escStart
+			continue
 		case b == 'k':
 			cur, digits = (cur-1+len(options))%len(options), ""
 		case b == 'j':
@@ -172,6 +195,22 @@ func optionLine(options []string, i, cur int) string {
 		mark = "❯"
 	}
 	return fmt.Sprintf("  %s %d) %s", mark, i+1, options[i])
+}
+
+// fitsWindow reports whether every option fits in the rows a scrolling
+// window leaves for options (maxRows minus the two "more" lines), or the whole
+// list fits without scrolling. A longer option could not be shown in full,
+// and the menu could not redraw in place, so typed numbers are used instead.
+func fitsWindow(options []string, width, maxRows int) bool {
+	if listRows(options, 0, width) <= maxRows {
+		return true
+	}
+	for i := range options {
+		if lineRows(optionLine(options, i, i), width) > maxRows-2 {
+			return false
+		}
+	}
+	return true
 }
 
 // window returns the options [from, to) to show so that cur is visible and
