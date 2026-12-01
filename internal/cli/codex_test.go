@@ -41,6 +41,7 @@ func TestInitInteractiveOffersDetectedCodex(t *testing.T) {
 		"",          // password
 		"n",         // do not verify the connection
 		"1",         // metrics mode
+		"2",         // choose sources and locations myself
 		"",          // enable T3 Code (detected)
 		"",          // keep detected path
 		"",          // enable Codex (detected)
@@ -50,8 +51,8 @@ func TestInitInteractiveOffersDetectedCodex(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("interactive init: %+v", r)
 	}
-	for _, want := range []string{"[ ] Claude Code — not detected", "[x] Codex — detected at", "Enable Codex?", "Codex data directory",
-		"vario backfill --source t3code", "vario backfill --source codex"} {
+	for _, want := range []string{"· Claude Code  not found", "[ ] Claude Code — not detected", "[x] Codex — detected at", "Enable Codex?", "Codex data directory",
+		"imports existing history"} {
 		if !strings.Contains(r.stdout, want) {
 			t.Errorf("output missing %q:\n%s", want, r.stdout)
 		}
@@ -67,8 +68,8 @@ func TestInitInteractiveOffersDetectedCodex(t *testing.T) {
 
 func TestInitWithoutCodexDoesNotAsk(t *testing.T) {
 	isolate(t)
-	r := vario(t, answers(unreachable, "3", "vario", "default", "", "n", "1", "n", ""), "init")
-	if r.code != 0 || !strings.Contains(r.stdout, "[ ] Codex — not detected") || strings.Contains(r.stdout, "Enable Codex") {
+	r := vario(t, answers(unreachable, "3", "vario", "default", "", "n", "1", "", ""), "init")
+	if r.code != 0 || !strings.Contains(r.stdout, "· Codex        not found") || strings.Contains(r.stdout, "Enable Codex") {
 		t.Fatalf("init: %+v", r)
 	}
 }

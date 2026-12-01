@@ -90,7 +90,7 @@ func TestCtrlCAfterUserCreatedKeepsPassword(t *testing.T) {
 	fix := t3codetest.New(t)
 	ch, url := guidedFake(t)
 	out, code := interruptAt(t, "Save this configuration", []string{"init", "--t3code-path", fix.Path},
-		append(guidedUntilApplied(url), "", "", "")...)
+		append(guidedUntilApplied(url), "", "")...) // mode, sources
 	if code != 130 {
 		t.Fatalf("exit %d", code)
 	}

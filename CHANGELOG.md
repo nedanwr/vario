@@ -12,10 +12,21 @@ Adds Codex as a third source. No schema migration or configuration change is nee
 - **No double counting with T3 Code.** T3 Code runs Codex through `codex app-server`, so its Codex threads are also Codex rollouts. T3 Code's database records them in full, including the usage of their subagents and of delegated tasks, so the Codex source skips every rollout whose originator is T3 Code. `codex` sessions started from a shell inside T3 Code record their own originator and are collected. This attribution does not depend on whether T3 Code is enabled, and `vario doctor` warns when it is not. See [Threads run by T3 Code](docs/codex.md#threads-run-by-t3-code).
 - `vario doctor` checks Codex rollouts for unreadable or undecompressable files and malformed lines.
 - `vario init` flags `--codex-path` and `--no-codex`.
+- For development: `VARIO_DEBUG=1 vario init --dry-run` runs the setup wizard against a fake, in-memory ClickHouse and a sandbox directory, keeping both between runs. The flag is hidden and refused without `VARIO_DEBUG`. See [Configuration and commands](docs/configuration.md#commands).
 
 ### Changed
 
-- **Quicker `vario init`.** A new _Quick setup_, the default for a new configuration, signs in with an administrative account and creates database `vario`, a restricted user `vario` with a generated password and Vario's schema after a single review of the planned changes. It replaces about a dozen database, user, password and schema questions. The previous guided setup is still available as _Custom guided setup_. In the setup menu, _Manually managed_ moves from option 2 to option 3.
+- **Quicker `vario init`.** A new _Quick setup_, the default for a new configuration, signs in with an administrative account and creates database `vario`, a restricted user `vario` with a generated password and Vario's schema after a single review of the planned changes. It replaces about a dozen database, user, password and schema questions. The previous guided setup is still available as _Custom setup_. In the setup menu, _Manually managed_ (now _Manual_) moves from option 2 to option 3.
+- **Arrow-key menus.** In a terminal, every multiple-choice prompt (`vario init`, `vario migrate`, `vario destination switch`) is navigated with ↑/↓ (or j/k) and Enter; typing an option's number still works. Piped or redirected input keeps the numbered prompt, so scripts that answer with numbers are unaffected. `NO_COLOR` turns off the highlight. Menus taller than the window scroll.
+- **Shorter `vario init` output.** The planned ClickHouse changes are summarized in four lines (every step and its SQL is one option away), applying them prints one line unless a step fails, and a successful login check prints one line instead of the full report. `vario migrate` and `vario doctor` keep the detailed output.
+- **One question for sources.** `vario init` lists T3 Code, Claude Code and Codex with where each was found and asks once to collect from every detected source; choosing sources and locations individually is still available.
+- `vario init` no longer suggests `vario backfill` for each source: `vario run` (and the background service) imports a new source's history on its first run. It no longer suggests `vario migrate` when it has just created the schema.
+- **`vario init` offers to start collecting.** After saving, init asks whether to install and start the background service (macOS), so `vario service install` is no longer a separate step. It is never installed without asking, the question is skipped when no source is enabled or the login check failed, and `--non-interactive` never installs it. "To run in the background: vario service install" is no longer suggested on platforms without the background service.
+- Shorter wording in `vario init`: a one-line introduction, "ClickHouse URL", a two-line warning for the content-collecting modes, and the arrow-key hint shown only above the first menu.
+
+### Fixed
+
+- `vario config show` now marks deprecated settings as "# deprecated, ignored" (the note was computed but never printed).
 
 ### Privacy
 

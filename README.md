@@ -58,7 +58,7 @@ vario migrate                   # create Vario's schema, if init did not (admini
 vario doctor                    # check configuration, source access, ClickHouse
 vario backfill --source t3code  # import existing history (and/or --source claudecode, --source codex)
 vario run                       # collect continuously in the foreground (Ctrl-C to stop)
-vario service install           # or: run in the background at login (macOS)
+vario service install           # or: run in the background at login (macOS; init offers this)
 vario status                    # cursor, spool, delivery and service state
 ```
 

@@ -49,7 +49,7 @@ func promptAdmin(ctx context.Context, p *prompter, out io.Writer, cc config.Clic
 		}
 		return admin, ver, nil
 	}
-	fmt.Fprintln(out, "Administrative credentials are used only for this command and are never saved.")
+	fmt.Fprintln(out, dim(out, "Note: Administrative credentials are used only for this command and are never saved."))
 	for {
 		var err error
 		if user, err = p.askValid("Administrative ClickHouse user", user, func(s string) error {
@@ -166,10 +166,76 @@ func printPlan(out io.Writer, p *clickhouse.Plan, showSQL bool) {
 	}
 }
 
+// printPlanOverview describes a plan in a few lines: one per database and
+// user, and counts for the schema objects and privileges.
+func printPlanOverview(out io.Writer, p *clickhouse.Plan) {
+	var tables, views, updated, grants int
+	var other []string
+	grantee := ""
+	for _, s := range p.Steps {
+		switch {
+		case s.Kind == clickhouse.StepSchema && strings.HasPrefix(s.Summary, "create table "):
+			tables++
+		case s.Kind == clickhouse.StepSchema && strings.HasPrefix(s.Summary, "create view "):
+			views++
+		case s.Kind == clickhouse.StepSchema && strings.HasPrefix(s.Summary, "update Vario's outdated view "):
+			updated++
+		case s.Kind == clickhouse.StepSchema && strings.HasPrefix(s.Summary, "record "):
+			// bookkeeping rows written with the schema
+		case s.Kind == clickhouse.StepPrivileges:
+			grants++
+			if i := strings.LastIndex(s.Summary, " to "); i >= 0 {
+				grantee = s.Summary[i+4:]
+			}
+		case s.Kind == clickhouse.StepSchema:
+			other = append(other, s.Summary)
+		}
+	}
+	line := func(s string) { fmt.Fprintf(out, "  • %s\n", s) }
+	schemaDone, grantsDone := false, false
+	for _, s := range p.Steps {
+		switch s.Kind {
+		case clickhouse.StepDatabase, clickhouse.StepUser:
+			line(s.Summary)
+		case clickhouse.StepSchema:
+			if schemaDone {
+				continue
+			}
+			schemaDone = true
+			var parts []string
+			if tables > 0 || views > 0 {
+				parts = append(parts, fmt.Sprintf("create %s and %s", plural(tables, "table"), plural(views, "view")))
+			}
+			if updated > 0 {
+				parts = append(parts, "update "+plural(updated, "view"))
+			}
+			parts = append(parts, other...)
+			if len(parts) > 0 {
+				line(fmt.Sprintf("%s (Vario schema version %d)", strings.Join(parts, "; "), clickhouse.SchemaVersion))
+			}
+		case clickhouse.StepPrivileges:
+			if grantsDone {
+				continue
+			}
+			grantsDone = true
+			line(fmt.Sprintf("grant %s access to %s on Vario's tables and views only", grantee, plural(grants, "object")))
+		}
+	}
+}
+
+func plural(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
+}
+
 // applyPlan applies a plan with progress output and reports a partial
 // failure accurately. It returns the result; on failure the remaining steps
 // (the failed one first) can be retried.
-func applyPlan(ctx context.Context, out io.Writer, admin *clickhouse.Admin, p *clickhouse.Plan) clickhouse.ApplyResult {
+// Unless verbose is set, successful steps are not listed one by one; a
+// single line reports them.
+func applyPlan(ctx context.Context, out io.Writer, admin *clickhouse.Admin, p *clickhouse.Plan, verbose bool) clickhouse.ApplyResult {
 	actx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	res := admin.Apply(actx, p, func(s clickhouse.Step, warning string, err error) {
@@ -178,10 +244,13 @@ func applyPlan(ctx context.Context, out io.Writer, admin *clickhouse.Admin, p *c
 			fmt.Fprintf(out, "  ✗ %s: %v\n", s.Summary, err)
 		case warning != "":
 			fmt.Fprintf(out, "  ! %s: %s\n", s.Summary, warning)
-		default:
+		case verbose:
 			fmt.Fprintf(out, "  ✓ %s\n", s.Summary)
 		}
 	})
+	if res.OK() && !verbose {
+		fmt.Fprintf(out, "  ✓ applied %s\n", plural(len(res.Applied), "change"))
+	}
 	if !res.OK() {
 		kind := clickhouse.Classify(res.Err)
 		fmt.Fprintf(out, "    %s\n", clickhouse.Hint(kind))

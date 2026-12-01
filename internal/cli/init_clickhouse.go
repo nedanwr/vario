@@ -27,10 +27,10 @@ func (w *wizard) connectionSteps() error {
 		case w.orig != nil:
 			def = 1
 		}
-		c, err := w.p.choose("How should Vario set up its ClickHouse access?", []string{
-			"Quick setup (recommended) — sign in with an administrative account (not saved); Vario creates database vario, a restricted user vario with a generated password, and its schema",
-			"Custom guided setup — sign in with an administrative account (not saved) to choose or create the database and user yourself",
-			"Manually managed — use an existing database and operational user; no administrative credentials needed",
+		c, err := w.p.choose("How should Vario connect to ClickHouse?", []string{
+			"Quick setup (recommended) — create database and user vario for me",
+			"Custom setup — choose the database and user",
+			"Manual — use an existing database and user, no admin login",
 		}, def)
 		if err != nil {
 			return err
@@ -55,13 +55,15 @@ func (w *wizard) connectionSteps() error {
 }
 
 func (w *wizard) stepEndpoint() error {
-	w.printf("ClickHouse connection\n\n")
 	def := w.cfg.ClickHouse.URL
 	if def == "" {
 		def = "http://localhost:8123"
 	}
+	if dryRunURL != "" {
+		def = dryRunURL
+	}
 	for {
-		u, err := w.p.askValid("ClickHouse endpoint (HTTP interface)", def, func(s string) error {
+		u, err := w.p.askValid("ClickHouse URL", def, func(s string) error {
 			if err := config.CheckURL(s); err != nil {
 				return fmt.Errorf("the endpoint %v", err)
 			}
@@ -810,9 +812,9 @@ func (w *wizard) confirmAndApply(plan *clickhouse.Plan) (back bool, err error) {
 	}
 	for {
 		w.printf("Planned changes in ClickHouse (%s):\n\n", w.cfg.ClickHouse.URL)
-		printPlan(w.out, plan, false)
+		printPlanOverview(w.out, plan)
 		w.printf("\nNothing has been changed yet. Existing databases, tables and users are never dropped or recreated.\n")
-		c, err := w.p.choose("", []string{"Apply these changes", "Show the SQL statements", "Change the selections", "Cancel setup (nothing is changed)"}, 0)
+		c, err := w.p.choose("", []string{"Apply these changes", "Show every step and its SQL", "Change the selections", "Cancel setup (nothing is changed)"}, 0)
 		if err != nil {
 			return false, err
 		}
@@ -836,7 +838,7 @@ func (w *wizard) confirmAndApply(plan *clickhouse.Plan) (back bool, err error) {
 			w.applying = true
 			w.updateNotice()
 			w.printf("Applying:\n")
-			res := applyPlan(w.ctx, w.out, w.admin, plan)
+			res := applyPlan(w.ctx, w.out, w.admin, plan, false)
 			w.applying = false
 			if len(res.Applied) > 0 {
 				w.changedCH = true
@@ -874,6 +876,9 @@ func (w *wizard) confirmAndApply(plan *clickhouse.Plan) (back bool, err error) {
 // verifyOperational checks the operational login independently of the
 // administrative inspection. back is set to change the selections.
 func (w *wizard) verifyOperational() (back bool, err error) {
+	if w.skipDryRunCheck() {
+		return false, nil
+	}
 	for {
 		w.printf("Verifying the operational login as %s:\n", w.cfg.ClickHouse.Username)
 		rep, err := w.runCheck()
@@ -925,6 +930,9 @@ func (w *wizard) manualSetup() error {
 		w.cfg.ClickHouse.Username = user
 		if err := w.stepPassword(); err != nil {
 			return err
+		}
+		if w.skipDryRunCheck() {
+			return nil
 		}
 		ok, err := w.p.confirm("Verify the connection now? (read-only; nothing is changed)", true)
 		if err != nil {
@@ -1065,7 +1073,11 @@ func (w *wizard) runCheck() (*clickhouse.Report, error) {
 		return nil, err
 	}
 	w.report = rep
-	printReport(w.out, rep)
+	if rep.Verified() && len(rep.Warnings) == 0 && len(rep.Excess) == 0 {
+		w.printf("  ✓ connected as %s (ClickHouse %s); ready to collect into %s\n", rep.User, rep.Version, rep.Database)
+	} else {
+		printReport(w.out, rep)
+	}
 	switch {
 	case rep.Verified():
 		w.check, w.checkNote = checkVerified, fmt.Sprintf("verified as %s (ClickHouse %s)", rep.User, rep.Version)
@@ -1153,7 +1165,7 @@ func (w *wizard) summary() {
 	}
 	w.printf("Summary\n\n")
 	rows := [][2]string{
-		{"ClickHouse endpoint", c.ClickHouse.URL},
+		{"ClickHouse URL", c.ClickHouse.URL},
 		{"Setup", setup},
 		{"Database", db},
 		{"Operational user", user},
@@ -1225,9 +1237,9 @@ func (w *wizard) saveAndFinish() error {
 		w.printf("✓ Administrative credentials were used only during setup and were not saved\n")
 		w.admin = nil
 	}
-	switch w.check {
-	case checkVerified:
-	case checkPartial:
+	switch {
+	case w.check == checkVerified, dryRunURL != "":
+	case w.check == checkPartial:
 		w.printf("! The operational login is not fully verified (%s). Check it later with `vario doctor`.\n", w.checkNote)
 	default:
 		w.printf("! The operational login is not verified (%s). Check it later with `vario doctor`.\n", w.checkNote)
@@ -1237,24 +1249,77 @@ func (w *wizard) saveAndFinish() error {
 	}
 	destinationNotice(w.out, w.prev, w.cfg)
 	serviceActive := w.a.serviceNotice(w.path, saved || w.pwAction != pwKeep)
+	if !serviceActive {
+		installed, err := w.offerService(enabledSources(w.cfg))
+		if err != nil {
+			return err
+		}
+		serviceActive = installed
+	}
 	w.printf("\nNext steps:\n\n")
-	if w.report == nil || !w.report.Schema.Complete() {
+	schemaReady := w.report != nil && w.report.Schema.Complete() || w.report == nil && w.schemaState != ""
+	if !schemaReady {
 		w.printf("  vario migrate                    # create or update Vario's schema (administrative credentials)\n")
 	}
 	w.printf("  vario doctor\n")
-	backfills := 0
-	for _, sc := range w.cfg.Sources {
-		if sc.Enabled {
-			w.printf("  vario backfill --source %s\n", sc.Kind)
-			backfills++
-		}
-	}
-	if backfills == 0 {
+	if !enabledSources(w.cfg) {
 		w.printf("  vario sources detect\n")
 	}
-	w.printf("  vario run\n")
-	if !serviceActive {
+	if serviceActive {
+		w.printf("  vario status                     # what the background service has collected\n")
+		return nil
+	}
+	w.printf("  vario run                        # imports existing history, then keeps collecting\n")
+	if _, err := logDir(); err == nil {
 		w.printf("\nTo run in the background:\n  vario service install\n")
 	}
 	return nil
+}
+
+func enabledSources(cfg *config.Config) bool {
+	for _, sc := range cfg.Sources {
+		if sc.Enabled {
+			return true
+		}
+	}
+	return false
+}
+
+// offerService offers to install and start the background service once
+// setup is complete: interactively, with a source enabled, a login that was
+// not found to fail, a platform with a service manager and an executable
+// that outlives this command. installed reports whether it was installed.
+func (w *wizard) offerService(sources bool) (installed bool, err error) {
+	if !w.p.interactive || dryRunURL != "" || !sources || w.check == checkFailed {
+		return false, nil
+	}
+	if _, err := serviceManager(); err != nil {
+		return false, nil
+	}
+	if _, err := serviceExecutable(); err != nil {
+		return false, nil
+	}
+	if _, err := logDir(); err != nil {
+		return false, nil
+	}
+	w.printf("\n")
+	c, err := w.p.choose("Start collecting now?", []string{
+		"Yes, install the background service (runs now and whenever you log in)",
+		"Not now",
+	}, 0)
+	if err != nil {
+		return false, err
+	}
+	if c != 0 {
+		return false, nil
+	}
+	cfg, err := config.Load(w.path)
+	if err == nil {
+		err = w.a.installService(cfg)
+	}
+	if err != nil {
+		w.printf("! The background service was not installed: %v\n  Install it later with `vario service install`.\n", err)
+		return false, nil
+	}
+	return true, nil
 }

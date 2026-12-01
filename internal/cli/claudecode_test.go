@@ -37,17 +37,13 @@ func TestInitInteractiveOffersDetectedClaudeCode(t *testing.T) {
 		"",          // password
 		"n",         // do not verify the connection
 		"1",         // metrics mode
-		"",          // enable T3 Code (detected)
-		"",          // keep detected path
-		"",          // enable Claude Code (detected)
-		"",          // keep detected path
+		"",          // collect from every detected source
 		"",          // save
 	), "init", "--t3code-path", fix.Path)
 	if r.code != 0 {
 		t.Fatalf("interactive init: %+v", r)
 	}
-	for _, want := range []string{"[x] Claude Code — detected at", "Enable Claude Code?", "Claude Code data directory",
-		"vario backfill --source t3code", "vario backfill --source claudecode"} {
+	for _, want := range []string{"✓ Claude Code  ", "Collect from T3 Code and Claude Code", "imports existing history"} {
 		if !strings.Contains(r.stdout, want) {
 			t.Errorf("output missing %q:\n%s", want, r.stdout)
 		}
@@ -66,10 +62,9 @@ func TestInitInteractiveOffersDetectedClaudeCode(t *testing.T) {
 
 func TestInitWithoutClaudeCodeDoesNotAsk(t *testing.T) {
 	isolate(t)
-	// Not installed: listed, but no question is asked (the scripted answers
-	// of earlier versions stay valid).
-	r := vario(t, answers(unreachable, "3", "vario", "default", "", "n", "1", "n", ""), "init")
-	if r.code != 0 || !strings.Contains(r.stdout, "[ ] Claude Code — not detected") || strings.Contains(r.stdout, "Enable Claude Code") {
+	// Not installed: listed as not found, and not offered.
+	r := vario(t, answers(unreachable, "3", "vario", "default", "", "n", "1", "", ""), "init")
+	if r.code != 0 || !strings.Contains(r.stdout, "· Claude Code  not found") || strings.Contains(r.stdout, "Enable Claude Code") {
 		t.Fatalf("init: %+v", r)
 	}
 }

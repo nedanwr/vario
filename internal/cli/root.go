@@ -124,6 +124,9 @@ var serviceManager = service.Default
 // background service. It never restarts or reinstalls the service. It returns
 // true if a service is installed.
 func (a *app) serviceNotice(cfgPath string, changed bool) bool {
+	if dryRunURL != "" {
+		return false // the real service has nothing to do with a dry run
+	}
 	mgr, err := serviceManager()
 	if err != nil {
 		return false
