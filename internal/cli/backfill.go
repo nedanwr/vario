@@ -27,8 +27,9 @@ func (a *app) backfillCmd() *cobra.Command {
 event history into the local spool, records the snapshot boundary as the
 incremental cursor, and then delivers the spool to ClickHouse. For Claude
 Code it reads every session transcript (and subagent transcript), for Codex
-every session rollout (active, archived and compressed); later runs read
-only what was appended since.
+every session rollout (active, archived and compressed) except those of
+threads run by T3 Code, which are collected from T3 Code (even when that
+source is disabled); later runs read only what was appended since.
 
 Backfill is idempotent. Records already queued for the configured destination
 with identical content are skipped; --force re-sends everything. Cursors and
