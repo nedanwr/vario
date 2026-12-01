@@ -448,6 +448,16 @@ func TestMovedAndCompressedRolloutsAreNotReadAgain(t *testing.T) {
 	if dup.count(model.TableProviderTurns) != 6 {
 		t.Fatalf("provider turns with a duplicate rollout: %d", dup.count(model.TableProviderTurns))
 	}
+	// Both copies would give the same keys, so count emissions, not rows.
+	emitted := 0
+	for _, r := range dup.all {
+		if p, ok := r.Row.(*model.ProviderTurnRow); ok && p.ConversationID == both.ID {
+			emitted++
+		}
+	}
+	if emitted != 2 {
+		t.Fatalf("provider turns emitted for the duplicated rollout: %d", emitted)
+	}
 }
 
 func TestReplacedRolloutIsReadAgain(t *testing.T) {
@@ -715,5 +725,39 @@ func TestUnreadableCompressedRolloutIsRetried(t *testing.T) {
 	}
 	if _, n := drain(t, src, cur, 100, d); n == 0 || d.count(model.TableProviderTurns) != 4 {
 		t.Fatalf("after permission restored: %d records, %d provider turns", n, d.count(model.TableProviderTurns))
+	}
+}
+
+func TestTurnContextModelAppliesToItsRunAndRawEvent(t *testing.T) {
+	f := cxt.New(t)
+	th := f.Thread(cxt.TUI)
+	th.Append(th.TurnStarted()...)
+	th.Append(th.UserMessage("first"))
+	th.Append(th.TurnComplete())
+	first := th.Turn()
+	// The next turn starts with the previous model and names another one.
+	lines := th.TurnStarted()
+	lines[1] = strings.ReplaceAll(lines[1], `"`+cxt.DefaultModel+`"`, `"gpt-other"`)
+	th.Append(lines...)
+	th.Append(th.UserMessage("second"))
+
+	d := newDB(t)
+	snapshot(t, New(f.Home, policy(t, config.ModeMetrics), 100), "", true, d)
+	if r := d.rows[model.TableRuns][first].(*model.RunRow); r.Model != cxt.DefaultModel {
+		t.Fatalf("earlier run revised: %+v", r)
+	}
+	if r := d.rows[model.TableRuns][th.Turn()].(*model.RunRow); r.Model != "gpt-other" {
+		t.Fatalf("run of the new context: %+v", r)
+	}
+	var models []string
+	for _, r := range d.all {
+		if e, ok := r.Row.(*model.RawEventRow); ok && e.EventType == "turn_context" {
+			var m struct{ Model string }
+			_ = json.Unmarshal([]byte(e.Metadata), &m)
+			models = append(models, m.Model)
+		}
+	}
+	if !reflect.DeepEqual(models, []string{cxt.DefaultModel, "gpt-other"}) {
+		t.Fatalf("raw turn_context models: %v", models)
 	}
 }

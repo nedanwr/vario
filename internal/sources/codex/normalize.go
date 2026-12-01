@@ -237,7 +237,7 @@ func (n *normalizer) line(off int64, raw []byte) {
 
 	switch l.Type {
 	case "turn_context":
-		n.turnContext(l.Payload)
+		n.turnContext(l.Payload, string(bd.TurnID))
 	case "event_msg":
 		n.event(&l, &bd, off, ts)
 	case "response_item":
@@ -409,20 +409,50 @@ type collaboration struct {
 	}] `json:"settings"`
 }
 
-func (n *normalizer) turnContext(raw json.RawMessage) {
-	var c struct {
-		Cwd           lstr                `json:"cwd"`
-		Model         lstr                `json:"model"`
-		Effort        lstr                `json:"effort"`
-		Approval      json.RawMessage     `json:"approval_policy"`
-		Sandbox       json.RawMessage     `json:"sandbox_policy"`
-		Permission    json.RawMessage     `json:"permission_profile"`
-		Collaboration lobj[collaboration] `json:"collaboration_mode"`
+type turnCtx struct {
+	Cwd           lstr                `json:"cwd"`
+	Model         lstr                `json:"model"`
+	Effort        lstr                `json:"effort"`
+	Approval      json.RawMessage     `json:"approval_policy"`
+	Sandbox       json.RawMessage     `json:"sandbox_policy"`
+	Permission    json.RawMessage     `json:"permission_profile"`
+	Collaboration lobj[collaboration] `json:"collaboration_mode"`
+}
+
+// model is the model a turn context names explicitly: its own, or its
+// collaboration mode's.
+func (c *turnCtx) model() string {
+	if s := c.Collaboration.v; s != nil && s.Settings.v != nil {
+		return first(string(c.Model), string(s.Settings.v.Model))
 	}
+	return string(c.Model)
+}
+
+// contextModel returns the model in effect after a turn_context payload.
+func (n *normalizer) contextModel(raw json.RawMessage) string {
+	var c turnCtx
+	if json.Unmarshal(raw, &c) == nil {
+		if m := c.model(); m != "" {
+			return m
+		}
+	}
+	return n.fst.T.Model
+}
+
+func (n *normalizer) turnContext(raw json.RawMessage, turn string) {
+	var c turnCtx
 	if json.Unmarshal(raw, &c) != nil {
 		return
 	}
 	n.settings(string(c.Model), string(c.Effort), "", c.Approval, first(policyName(c.Sandbox), policyName(c.Permission)), c.Collaboration.v)
+	// An explicit model replaces the fallback its run started with, but only
+	// for the run this context belongs to.
+	if mdl := c.model(); mdl != "" {
+		if r := n.fst.T.Run; r != nil && r.Model != mdl && (r.ID == turn || (turn == "" && r.Status == "running")) {
+			r.Model = mdl
+			n.add(n.run(r))
+		}
+	}
 	if c.Cwd != "" {
 		n.setProject(string(c.Cwd))
 	}
@@ -1243,8 +1273,10 @@ func (n *normalizer) rawEvent(off int64, raw []byte, l *line, bd *body) model.Re
 			meta["cliVersion"] = st.Version
 		}
 	}
-	if l.Type == "turn_context" && st.Model != "" {
-		meta["model"] = st.Model
+	if l.Type == "turn_context" {
+		if m := n.contextModel(l.Payload); m != "" {
+			meta["model"] = m
+		}
 	}
 	ev.Metadata = n.attributes(meta)
 	// The session_meta line carries account identifiers and the full system

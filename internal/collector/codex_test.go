@@ -89,7 +89,9 @@ func TestRunCollectsT3CodeAndCodexTogether(t *testing.T) {
 	main.Append(main.TurnComplete())
 	waitUntil(t, "live activity", func() bool {
 		r := sink.latest(model.TableExecutionEvents, "event_id")["call_live"]
-		return r != nil && r["status"] == "completed" && len(turnsOf(cxsrc.ID())) == 3
+		run := sink.latest(model.TableRuns, "run_id")[main.Turn()]
+		return r != nil && r["status"] == "completed" && len(turnsOf(cxsrc.ID())) == 3 &&
+			run != nil && run["status"] == "completed"
 	})
 	var out float64
 	for _, r := range turnsOf(cxsrc.ID()) {
@@ -105,11 +107,10 @@ func TestRunCollectsT3CodeAndCodexTogether(t *testing.T) {
 	}
 
 	// Codex compresses and archives the rollout: only the conversation is
-	// sent again, now marked archived.
+	// sent again, now marked archived. The baseline is taken once the
+	// completed run above was collected and everything was delivered.
 	waitUntil(t, "an empty spool", func() bool { st, _ := store.Stats(ctx); return st.Rows == 0 })
-	sink.mu.Lock()
-	inserts := len(sink.inserts)
-	sink.mu.Unlock()
+	inserts := sink.insertCount()
 	main.Compress()
 	main.Archive()
 	waitUntil(t, "the archived conversation", func() bool {

@@ -87,6 +87,7 @@ type Thread struct {
 	// token_count events without usage records.
 	Legacy bool
 	total  Usage
+	header string // the serialized session_meta line
 }
 
 // Usage is the token usage of one response.
@@ -139,7 +140,8 @@ func (th *Thread) meta(extra map[string]any) string {
 	for k, v := range extra {
 		p[k] = v
 	}
-	return th.line("session_meta", p)
+	th.header = th.line("session_meta", p)
+	return th.header
 }
 
 // Subagent starts the rollout of a subagent spawned by th. With fork, the
@@ -161,8 +163,7 @@ func (th *Thread) Subagent(nickname string, fork bool, copied ...string) *Thread
 	}
 	sub.Append(sub.meta(extra))
 	if fork {
-		parentMeta := th.meta(nil)
-		sub.Append(sub.renumber(parentMeta))
+		sub.Append(sub.renumber(th.header))
 		for _, l := range copied {
 			sub.Append(sub.renumber(l))
 		}
@@ -296,14 +297,17 @@ func (th *Thread) WebSearch(query string) string {
 // format), whose total is the thread's cumulative usage.
 func (th *Thread) Response(responseID string, u Usage) []string {
 	th.total = th.total.add(u)
+	var rec string
+	if !th.Legacy {
+		rec = th.line("token_usage_record", map[string]any{"thread_id": th.ID, "turn_id": th.turn, "session_id": th.ID,
+			"response_id": responseID, "usage": u.json()})
+	}
 	count := th.line("event_msg", map[string]any{"type": "token_count", "info": map[string]any{
 		"total_token_usage": th.total.json(), "last_token_usage": u.json(), "model_context_window": 258400},
 		"rate_limits": map[string]any{"primary": map[string]any{"used_percent": 5.0}}})
 	if th.Legacy {
 		return []string{count}
 	}
-	rec := th.line("token_usage_record", map[string]any{"thread_id": th.ID, "turn_id": th.turn, "session_id": th.ID,
-		"response_id": responseID, "usage": u.json()})
 	return []string{rec, count}
 }
 
