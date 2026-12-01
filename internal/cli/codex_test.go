@@ -44,6 +44,7 @@ func TestInitInteractiveOffersDetectedCodex(t *testing.T) {
 		"2",         // choose sources and locations myself
 		"",          // enable T3 Code (detected)
 		"",          // keep detected path
+		"",          // do not enable Claude Code (not detected)
 		"",          // enable Codex (detected)
 		"",          // keep detected path
 		"",          // save
@@ -51,7 +52,7 @@ func TestInitInteractiveOffersDetectedCodex(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("interactive init: %+v", r)
 	}
-	for _, want := range []string{"· Claude Code  not found", "[ ] Claude Code — not detected", "[x] Codex — detected at", "Enable Codex?", "Codex data directory",
+	for _, want := range []string{"· Claude Code  not found", "[ ] Claude Code — not detected", "Enable Claude Code anyway", "[x] Codex — detected at", "Enable Codex?", "Codex data directory",
 		"imports existing history"} {
 		if !strings.Contains(r.stdout, want) {
 			t.Errorf("output missing %q:\n%s", want, r.stdout)

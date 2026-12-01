@@ -560,9 +560,10 @@ func (w *wizard) stepSources() error {
 		}
 		return nil
 	}
-	for i, x := range kinds {
-		// T3 Code is always offered; the others when found or configured.
-		if err := w.stepSource(x.k, x.flag, i == 0); err != nil {
+	// Choosing sources explicitly offers every supported source, detected or
+	// not, so that one installed at a custom location can be enabled here.
+	for _, x := range kinds {
+		if err := w.stepSource(x.k, x.flag); err != nil {
 			return err
 		}
 	}
@@ -616,9 +617,8 @@ func lookupKindMust(kind string) sourceKind {
 	return k
 }
 
-// stepSource offers to enable one source. With always unset, a source that
-// is neither detected nor configured is only listed.
-func (w *wizard) stepSource(k sourceKind, flagPath string, always bool) error {
+// stepSource offers to enable one source, whether or not it is detected.
+func (w *wizard) stepSource(k sourceKind, flagPath string) error {
 	sc, configured := w.cfg.Source(k.kind)
 	candidates := k.defaults()
 	if flagPath != "" {
@@ -641,9 +641,6 @@ func (w *wizard) stepSource(k sourceKind, flagPath string, always bool) error {
 		w.printf("  [x] %s — detected at %s\n\n", k.name, config.DisplayPath(found))
 	} else {
 		w.printf("  [ ] %s — not detected in the default location\n\n", k.name)
-		if !always && !configured && flagPath == "" {
-			return nil
-		}
 	}
 	enableDef := found != ""
 	if configured {
