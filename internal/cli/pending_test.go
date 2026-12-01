@@ -209,9 +209,23 @@ func TestInitDoesNotCreateUserWhosePasswordCannotBeKept(t *testing.T) {
 // A crash or SIGKILL after the password was kept but before ClickHouse
 // created the user: the next init creates it with the kept password.
 func TestInitResumesWhenUserWasNotCreated(t *testing.T) {
+	testResumeWhenUserWasNotCreated(t, false)
+}
+
+// In a dry run the resumed user is still verified against the live fake,
+// so a user that was never created is offered guided setup.
+func TestInitDryRunResumesWhenUserWasNotCreated(t *testing.T) {
+	testResumeWhenUserWasNotCreated(t, true)
+}
+
+func testResumeWhenUserWasNotCreated(t *testing.T, dryRun bool) {
 	cfgPath, _ := isolate(t)
 	fix := t3codetest.New(t)
 	ch, url := guidedFake(t)
+	if dryRun {
+		dryRunURL = url
+		t.Cleanup(func() { dryRunURL = "" })
+	}
 	st := &pendingStore{path: pendingPath(cfgPath)}
 	if err := st.put(pendingCredentials{Endpoint: url, Database: "vario", User: "vario", Password: "kept-Password-123", Generated: true, Created: time.Now()}); err != nil {
 		t.Fatal(err)

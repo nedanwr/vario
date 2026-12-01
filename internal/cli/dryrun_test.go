@@ -4,11 +4,14 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -16,7 +19,48 @@ import (
 	"time"
 
 	"github.com/nedanwr/vario/internal/config"
+	"github.com/nedanwr/vario/internal/storage/clickhouse"
 )
+
+// startInitPTY runs vario with args on a new terminal. A cleanup ends the
+// input and waits for the run to exit, also when the test fails before
+// reading the exit code, so that a run never outlives its test.
+func startInitPTY(t *testing.T, stderr io.Writer, args ...string) (*ptySession, <-chan int) {
+	t.Helper()
+	s, tty := startPTY(t)
+	code := make(chan int, 1)
+	exited := make(chan struct{})
+	go func() {
+		defer close(exited)
+		code <- run(args, tty, tty, stderr)
+	}()
+	// Registered after startPTY's cleanup, so it runs before the terminal is
+	// closed. Closing it would not stop the run: on macOS a close waits for a
+	// blocked read of the terminal. Ctrl-D ends the input at line prompts and
+	// menus; it is repeated because a prompt may first take a partly typed
+	// line or ask again. A hidden prompt (term.ReadPassword) ignores Ctrl-D,
+	// so Enter is sent now and then to get past it. Ctrl-C would exit the
+	// test binary.
+	t.Cleanup(func() {
+		deadline := time.After(15 * time.Second)
+		for i := 1; ; i++ {
+			keys := "\x04"
+			if i%10 == 0 {
+				keys = keyEnter
+			}
+			_, _ = s.master.WriteString(keys)
+			select {
+			case <-exited:
+				return
+			case <-deadline:
+				t.Errorf("vario %s did not exit after its input ended", strings.Join(args, " "))
+				return
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
+	})
+	return s, code
+}
 
 // TestDryRunKeepsFakeState runs quick setup in a dry run, then checks that
 // a second run's fake server is restored with the database and user that
@@ -29,10 +73,8 @@ func TestDryRunKeepsFakeState(t *testing.T) {
 	t.Setenv(envDebug, "1")
 
 	dryRun := func(keys func(s *ptySession)) string {
-		s, tty := startPTY(t)
-		code := make(chan int, 1)
 		var stderr bytes.Buffer
-		go func() { code <- run([]string{"init", "--dry-run"}, tty, tty, &stderr) }()
+		s, code := startInitPTY(t, &stderr, "init", "--dry-run")
 		keys(s)
 		select {
 		case c := <-code:
@@ -69,14 +111,43 @@ func TestDryRunKeepsFakeState(t *testing.T) {
 		t.Fatalf("nothing was applied:\n%s", first)
 	}
 
-	state := filepath.Join(os.TempDir(), "vario-dry-run", dryRunStateFile)
+	sandbox, err := dryRunSandbox()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if home, _ := os.UserHomeDir(); !strings.HasPrefix(sandbox, home+string(filepath.Separator)) {
+		t.Fatalf("the sandbox %s is not under the test's home directory %s", sandbox, home)
+	}
+	state := filepath.Join(sandbox, dryRunStateFile)
 	f := newFakeServer("x")
 	n, err := restoreDryRunState(f, state)
 	if err != nil || n == 0 {
 		t.Fatalf("restore: %d statements, %v", n, err)
 	}
-	if !f.databases["vario"] || f.user("vario") == nil || len(f.objects["vario"]) == 0 {
-		t.Fatal("the restored fake server lacks database vario, user vario or the schema")
+	// The restored server must be usable by the saved configuration: its
+	// operational user signs in with the saved password, holds the privileges
+	// it needs and finds the complete schema.
+	cfg, err := config.Load(filepath.Join(sandbox, "config.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pw, err := cfg.Password()
+	if err != nil {
+		t.Fatal(err)
+	}
+	restoredSrv := httptest.NewServer(f)
+	defer restoredSrv.Close()
+	cc := cfg.ClickHouse
+	cc.URL = restoredSrv.URL
+	client, err := clickhouse.New(cc, pw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	rep, err := client.CheckConnection(ctx)
+	if err != nil || !rep.Verified() {
+		t.Fatalf("the restored fake server is not ready for %s in %s: %+v, %v", cc.Username, cc.Database, rep, err)
 	}
 
 	second := dryRun(func(s *ptySession) {
@@ -133,9 +204,7 @@ func TestDryRunRefusesRealEndpoints(t *testing.T) {
 	}
 
 	// Typed at the prompt: refused, and the fake server's URL is accepted.
-	s, tty := startPTY(t)
-	code := make(chan int, 1)
-	go func() { code <- run([]string{"init", "--dry-run"}, tty, tty, io.Discard) }()
+	s, code := startInitPTY(t, io.Discard, "init", "--dry-run")
 	s.expect("ClickHouse URL")
 	s.send(real.URL + keyEnter)
 	s.expect("not the fake ClickHouse")
@@ -187,5 +256,78 @@ func TestDryRunConnectionGuard(t *testing.T) {
 	dryRunURL = ""
 	if err := checkDryRunEndpoint("https://ch.example.com:8443"); err != nil {
 		t.Fatalf("outside a dry run: %v", err)
+	}
+}
+
+// TestDryRunResetCommand checks that the printed reset command names only
+// the sandbox, also when its path has spaces or quotes.
+func TestDryRunResetCommand(t *testing.T) {
+	if got, want := removeDirCommand("windows", `C:\Users\O'Brien Smith\AppData\Local\Temp\vario-dry-run`),
+		`Remove-Item -Recurse -Force -LiteralPath 'C:\Users\O''Brien Smith\AppData\Local\Temp\vario-dry-run'`; got != want {
+		t.Errorf("windows: %s", got)
+	}
+	// The POSIX command is run: only the sandbox may be removed.
+	parent := filepath.Join(t.TempDir(), "it's a dir")
+	dir := filepath.Join(parent, "vario-dry-run")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	sibling := filepath.Join(parent, "keep")
+	if err := os.WriteFile(sibling, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := removeDirCommand("linux", dir)
+	if out, err := exec.Command("sh", "-c", cmd).CombinedOutput(); err != nil {
+		t.Fatalf("%s: %v\n%s", cmd, err, out)
+	}
+	if fileExists(dir) || !fileExists(sibling) {
+		t.Fatalf("%s removed the wrong files", cmd)
+	}
+}
+
+// TestDryRunRefusesBusyPort checks that a dry run does not move the fake
+// server to another port, which the saved sandbox configuration would not
+// name.
+func TestDryRunRefusesBusyPort(t *testing.T) {
+	isolateHome(t)
+	t.Setenv("TMPDIR", t.TempDir())
+	t.Setenv(envDebug, "1")
+	ln, err := net.Listen("tcp", dryRunAddr)
+	if err != nil {
+		t.Skipf("%s is not available: %v", dryRunAddr, err)
+	}
+	defer ln.Close()
+	r := vario(t, "", "init", "--dry-run", "--non-interactive")
+	if r.code == 0 || !strings.Contains(r.stderr, dryRunAddr+", which is in use") {
+		t.Fatalf("%+v", r)
+	}
+	if dryRunURL != "" {
+		t.Fatalf("a dry run that did not start left dryRunURL = %s", dryRunURL)
+	}
+}
+
+// TestDryRunRefusesUnsafeSandbox checks that a dry run does not use a
+// sandbox that is a symbolic link or accessible by other users.
+func TestDryRunRefusesUnsafeSandbox(t *testing.T) {
+	isolateHome(t)
+	t.Setenv(envDebug, "1")
+	sandbox, err := dryRunSandbox()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(sandbox, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if r := vario(t, "", "init", "--dry-run", "--non-interactive"); r.code == 0 || !strings.Contains(r.stderr, "accessible by other users") {
+		t.Fatalf("a sandbox with mode 755: %+v", r)
+	}
+	if err := os.Remove(sandbox); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(t.TempDir(), sandbox); err != nil {
+		t.Fatal(err)
+	}
+	if r := vario(t, "", "init", "--dry-run", "--non-interactive"); r.code == 0 || !strings.Contains(r.stderr, "is not a directory") {
+		t.Fatalf("a sandbox that is a symbolic link: %+v", r)
 	}
 }

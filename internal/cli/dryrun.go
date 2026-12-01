@@ -18,7 +18,10 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/spf13/pflag"
 
@@ -47,6 +50,9 @@ func addDryRunFlag(f *pflag.FlagSet, v *bool) {
 	}
 }
 
+// dryRunAddr is the fake server's address.
+const dryRunAddr = "127.0.0.1:18123"
+
 // Credentials and objects the fake server starts with.
 const (
 	dryRunAdminUser = "default"
@@ -62,9 +68,9 @@ func (a *app) startDryRun() (stop func(), err error) {
 	if !debugEnabled() {
 		return nil, withCode(ExitUsage, fmt.Errorf("--dry-run is a debugging tool; set %s=1 to use it", envDebug))
 	}
-	dir := filepath.Join(os.TempDir(), "vario-dry-run")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, err
+	dir, err := dryRunSandbox()
+	if err != nil {
+		return nil, fmt.Errorf("dry run: %w", err)
 	}
 	// Everything init writes (configuration, password file, pending
 	// credentials, default data directory) lands in the sandbox.
@@ -84,24 +90,27 @@ func (a *app) startDryRun() (stop func(), err error) {
 	if err != nil {
 		return nil, fmt.Errorf("dry run: restore the fake ClickHouse from %s (remove the sandbox to start fresh): %w", dir, err)
 	}
-	f.onChange = func(stmt string) {
+	f.onChange = func(stmt string) error {
 		if err := appendDryRunState(state, stmt); err != nil {
-			fmt.Fprintf(a.stderr, "dry run: save the fake ClickHouse state: %v\n", err)
+			fmt.Fprintf(a.stderr, "dry run: save the fake ClickHouse state: %v; the fake ClickHouse stops serving\n", err)
+			return err
 		}
+		return nil
 	}
 	fakeState := "starts empty"
 	if restored > 0 {
 		fakeState = fmt.Sprintf("restored (%s)", plural(restored, "change"))
 	}
 
-	// A fixed port keeps the endpoint saved by an earlier dry run valid.
-	ln, err := net.Listen("tcp", "127.0.0.1:18123")
+	// A fixed port keeps the endpoint saved in the sandbox valid from one dry
+	// run to the next. Another port would leave the saved configuration
+	// pointing at an endpoint the dry run refuses, so a busy port is an error.
+	ln, err := net.Listen("tcp", dryRunAddr)
 	if err != nil {
-		if ln, err = net.Listen("tcp", "127.0.0.1:0"); err != nil {
-			return nil, err
-		}
+		return nil, fmt.Errorf("dry run: the fake ClickHouse needs %s, which is in use (is another dry run running?): %w", dryRunAddr, err)
 	}
-	srv := &http.Server{Handler: f}
+	// The timeouts bound how long a stalled client can keep a request open.
+	srv := &http.Server{Handler: f, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: time.Minute}
 	go func() {
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			fmt.Fprintf(a.stderr, "dry run: fake ClickHouse stopped: %v\n", err)
@@ -121,15 +130,54 @@ func (a *app) startDryRun() (stop func(), err error) {
 │
 │ The configuration and the fake server's changes are kept in the
 │ sandbox, so a second run shows the "already configured" flow.
-│ To start fresh:  rm -rf %s
+│ To start fresh:  %s
 └───────────────────────────────────────────────────────────────────────
 
-`, dir, dryRunURL, fakeState, dryRunAdminUser, dryRunAdminPass, dryRunExistDB, dryRunExistUser, dryRunExistPass, dir)
+`, dir, dryRunURL, fakeState, dryRunAdminUser, dryRunAdminPass, dryRunExistDB, dryRunExistUser, dryRunExistPass, removeDirCommand(runtime.GOOS, dir))
 	return func() {
 		_ = srv.Close()
 		dryRunURL = ""
 		fmt.Fprintf(a.stdout, "\n(Dry run finished. The fake ClickHouse is gone; the commands above would use your real\nconfiguration. The sandbox configuration is in %s.)\n", dir)
 	}, nil
+}
+
+// dryRunSandbox returns the sandbox directory, creating it if needed. It is
+// in the user's cache directory rather than the temporary directory, which
+// other users can write to on some systems, and an existing sandbox is used
+// only if it is a real directory private to the user: a dry run restores the
+// fake server's state from it.
+func dryRunSandbox() (string, error) {
+	base, err := os.UserCacheDir()
+	if err != nil {
+		return "", fmt.Errorf("find a directory for the sandbox: %w", err)
+	}
+	dir := filepath.Join(base, "vario", "dry-run")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	st, err := os.Lstat(dir)
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case st.Mode()&os.ModeSymlink != 0 || !st.IsDir():
+		return "", fmt.Errorf("the sandbox %s is not a directory; remove it", dir)
+	case !ownedByCurrentUser(st):
+		return "", fmt.Errorf("the sandbox %s belongs to another user; remove it", dir)
+	case runtime.GOOS != "windows" && st.Mode().Perm()&0o077 != 0:
+		return "", fmt.Errorf("the sandbox %s is accessible by other users (mode %o); remove it", dir, st.Mode().Perm())
+	}
+	return dir, nil
+}
+
+// removeDirCommand returns a command that deletes dir in the usual shell of
+// goos (PowerShell on Windows), quoted so that a path with spaces or other
+// special characters names only dir.
+func removeDirCommand(goos, dir string) string {
+	if goos == "windows" {
+		return "Remove-Item -Recurse -Force -LiteralPath '" + strings.ReplaceAll(dir, "'", "''") + "'"
+	}
+	return "rm -rf -- '" + strings.ReplaceAll(dir, "'", `'\''`) + "'"
 }
 
 // dryRunStateFile holds the statements that changed the fake server, one

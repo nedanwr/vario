@@ -43,8 +43,10 @@ type fakeCH struct {
 	// replaced, by its destination id, for when that database comes back.
 	savedCP map[string]map[string]uint64
 	// onChange, when set, is called (with mu held) after a statement
-	// changed the state; the dry run uses it to keep the state on disk.
-	onChange func(stmt string)
+	// changed the state; the dry run uses it to keep the state on disk. If
+	// it fails, the statement fails and the server stops serving (as if it
+	// were down), since its state no longer matches what was kept.
+	onChange func(stmt string) error
 }
 
 type fakeUser struct {
@@ -341,19 +343,25 @@ func (f *fakeCH) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, "Ok.\n")
 		return
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
 	fail := func(status, code int, msg string) {
 		w.Header().Set("X-ClickHouse-Exception-Code", fmt.Sprint(code))
 		w.WriteHeader(status)
 		fmt.Fprintf(w, "Code: %d. DB::Exception: %s", code, msg)
 	}
+	// The body is read before taking the lock, so a client that stalls while
+	// sending it cannot block other requests.
+	b, err := io.ReadAll(r.Body)
+	if err != nil {
+		fail(http.StatusBadRequest, 27, "cannot read the request body: "+err.Error())
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	name, u, ok := f.authenticate(r)
 	if !ok {
 		fail(http.StatusForbidden, 516, name+": Authentication failed: password is incorrect, or there is no user with such name. (AUTHENTICATION_FAILED)")
 		return
 	}
-	b, _ := io.ReadAll(r.Body)
 	q := string(b)
 	if qp := r.URL.Query().Get("query"); qp != "" {
 		q = qp
@@ -539,10 +547,14 @@ func (f *fakeCH) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			fail(500, 493, err.Error())
 			return
 		}
-		f.stmts = append(f.stmts, q)
 		if f.onChange != nil {
-			f.onChange(q)
+			if err := f.onChange(q); err != nil {
+				f.down = true
+				fail(500, 999, "the change could not be kept: "+err.Error())
+				return
+			}
 		}
+		f.stmts = append(f.stmts, q)
 		return
 	}
 	reply()
@@ -626,6 +638,8 @@ func (f *fakeCH) apply(q string) error {
 		for _, a := range strings.Split(m[1], ", ") {
 			gu.grants[a+" "+m[2]+"."+m[3]] = true
 		}
+	default:
+		return fmt.Errorf("the fake ClickHouse does not support this statement: %s. (UNSUPPORTED_METHOD)", q)
 	}
 	return nil
 }
