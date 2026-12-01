@@ -4,11 +4,18 @@ package cli
 
 import (
 	"bytes"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/nedanwr/vario/internal/config"
 )
 
 // TestDryRunKeepsFakeState runs quick setup in a dry run, then checks that
@@ -102,5 +109,83 @@ func TestDryRunNeedsDebug(t *testing.T) {
 	t.Setenv(envDebug, "TRUE")
 	if h := vario(t, "", "init", "--help"); !strings.Contains(h.stdout, "--dry-run") {
 		t.Fatal("--dry-run must be listed with VARIO_DEBUG=TRUE")
+	}
+}
+
+// TestDryRunRefusesRealEndpoints checks that a dry run never connects to a
+// URL other than its fake server's, whether typed or passed as a flag.
+func TestDryRunRefusesRealEndpoints(t *testing.T) {
+	isolateHome(t)
+	t.Setenv("TMPDIR", t.TempDir())
+	t.Setenv("NO_COLOR", "1")
+	t.Setenv(envDebug, "1")
+	var hits atomic.Int32
+	real := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		http.Error(w, "not ClickHouse", http.StatusInternalServerError)
+	}))
+	defer real.Close()
+
+	// Passed as a flag.
+	r := vario(t, "", "init", "--dry-run", "--non-interactive", "--clickhouse-url", real.URL)
+	if r.code != ExitUsage || !strings.Contains(r.stderr, "not the fake ClickHouse") {
+		t.Fatalf("--clickhouse-url to a real server: %+v", r)
+	}
+
+	// Typed at the prompt: refused, and the fake server's URL is accepted.
+	s, tty := startPTY(t)
+	code := make(chan int, 1)
+	go func() { code <- run([]string{"init", "--dry-run"}, tty, tty, io.Discard) }()
+	s.expect("ClickHouse URL")
+	s.send(real.URL + keyEnter)
+	s.expect("not the fake ClickHouse")
+	s.expect("ClickHouse URL")
+	s.send(keyEnter)
+	for _, step := range []struct{ want, keys string }{
+		{"❯ 1) Quick setup", keyEnter},
+		{"Administrative ClickHouse user", keyEnter},
+		{"(input hidden)", dryRunAdminPass + keyEnter},
+		{"❯ 1) Apply these changes", keyEnter},
+		{"What should Vario collect?", keyEnter},
+		{"❯ 1) ", keyEnter},
+		{"❯ 1) Save this configuration", keyEnter},
+	} {
+		s.expect(step.want)
+		s.send(step.keys)
+	}
+	select {
+	case c := <-code:
+		if c != 0 {
+			t.Fatalf("dry run exited with %d:\n%s", c, s.output())
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatalf("dry run did not finish:\n%s", s.output())
+	}
+	if n := hits.Load(); n != 0 {
+		t.Fatalf("the real server received %d requests during a dry run", n)
+	}
+}
+
+func TestDryRunConnectionGuard(t *testing.T) {
+	t.Cleanup(func() { dryRunURL = "" })
+	dryRunURL = "http://127.0.0.1:18123"
+	for _, u := range []string{"http://127.0.0.1:18123", "http://127.0.0.1:18123/"} {
+		if err := checkDryRunEndpoint(u); err != nil {
+			t.Errorf("%s: %v", u, err)
+		}
+	}
+	for _, u := range []string{"https://ch.example.com:8443", "http://localhost:8123", "http://127.0.0.1:18124"} {
+		cc := config.Default().ClickHouse
+		cc.URL = u
+		if _, err := newCHAdmin(cc, "default", "x"); !errors.Is(err, errDryRunEndpoint) {
+			t.Errorf("admin connection to %s during a dry run: %v", u, err)
+		}
+		if _, err := newCHClient(cc, "x"); !errors.Is(err, errDryRunEndpoint) {
+			t.Errorf("connection to %s during a dry run: %v", u, err)
+		}
+	}
+	dryRunURL = ""
+	if err := checkDryRunEndpoint("https://ch.example.com:8443"); err != nil {
+		t.Fatalf("outside a dry run: %v", err)
 	}
 }

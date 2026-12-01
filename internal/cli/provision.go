@@ -39,7 +39,7 @@ func promptAdmin(ctx context.Context, p *prompter, out io.Writer, cc config.Clic
 		if err != nil {
 			return nil, "", err
 		}
-		admin, err := clickhouse.NewAdmin(cc, user, pw)
+		admin, err := newCHAdmin(cc, user, pw)
 		if err != nil {
 			return nil, "", err
 		}
@@ -64,7 +64,7 @@ func promptAdmin(ctx context.Context, p *prompter, out io.Writer, cc config.Clic
 		if err != nil {
 			return nil, "", err
 		}
-		admin, err := clickhouse.NewAdmin(cc, user, pw)
+		admin, err := newCHAdmin(cc, user, pw)
 		if err != nil {
 			return nil, "", err
 		}

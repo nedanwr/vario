@@ -194,7 +194,7 @@ func newClient(cfg *config.Config) (*clickhouse.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return clickhouse.New(cfg.ClickHouse, pw)
+	return newCHClient(cfg.ClickHouse, pw)
 }
 
 // sourcePath returns the configured path of a source, or its default location.

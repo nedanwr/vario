@@ -23,6 +23,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/nedanwr/vario/internal/config"
+	"github.com/nedanwr/vario/internal/storage/clickhouse"
 )
 
 // dryRunURL is the fake server's endpoint while a dry run is active.
@@ -187,6 +188,36 @@ func appendDryRunState(path, stmt string) error {
 		return err
 	}
 	return fh.Close()
+}
+
+// errDryRunEndpoint refuses an endpoint other than the fake server's during
+// a dry run, so that a typed or passed URL cannot reach a real server.
+var errDryRunEndpoint = errors.New("is not the fake ClickHouse of this dry run; a dry run never connects to a real server")
+
+// checkDryRunEndpoint returns an error during a dry run if u is not the fake
+// server's endpoint. Outside a dry run it accepts every URL.
+func checkDryRunEndpoint(u string) error {
+	if dryRunURL == "" || config.NormalizeEndpoint(u) == config.NormalizeEndpoint(dryRunURL) {
+		return nil
+	}
+	return fmt.Errorf("%s %w (use %s)", u, errDryRunEndpoint, dryRunURL)
+}
+
+// newCHClient and newCHAdmin open ClickHouse connections for the CLI. During
+// a dry run they refuse any endpoint other than the fake server's: this is
+// the last line of defense behind the checks where URLs are entered.
+func newCHClient(cc config.ClickHouseConfig, password string) (*clickhouse.Client, error) {
+	if err := checkDryRunEndpoint(cc.URL); err != nil {
+		return nil, err
+	}
+	return clickhouse.New(cc, password)
+}
+
+func newCHAdmin(cc config.ClickHouseConfig, user, password string) (*clickhouse.Admin, error) {
+	if err := checkDryRunEndpoint(cc.URL); err != nil {
+		return nil, err
+	}
+	return clickhouse.NewAdmin(cc, user, password)
 }
 
 // skipDryRunCheck skips the operational login check during a dry run.

@@ -724,6 +724,9 @@ func (w *wizard) runNonInteractive() error {
 		if err := config.CheckURL(u); err != nil {
 			return withCode(ExitUsage, fmt.Errorf("--clickhouse-url %v", err))
 		}
+		if err := checkDryRunEndpoint(u); err != nil {
+			return withCode(ExitUsage, fmt.Errorf("--clickhouse-url %v", err))
+		}
 		if config.InsecureRemote(u) && !c.ClickHouse.AllowInsecureHTTP {
 			return withCode(ExitUsage, errors.New("refusing unencrypted http:// for a remote ClickHouse; use https:// (or set clickhouse.allow_insecure_http = true with `vario config set`)"))
 		}

@@ -67,7 +67,7 @@ func (w *wizard) stepEndpoint() error {
 			if err := config.CheckURL(s); err != nil {
 				return fmt.Errorf("the endpoint %v", err)
 			}
-			return nil
+			return checkDryRunEndpoint(s)
 		})
 		if err != nil {
 			return err
@@ -1044,7 +1044,7 @@ func (w *wizard) client() (*clickhouse.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return clickhouse.New(w.cfg.ClickHouse, pw)
+	return newCHClient(w.cfg.ClickHouse, pw)
 }
 
 // runCheck verifies the operational login (read-only) and prints the findings.
