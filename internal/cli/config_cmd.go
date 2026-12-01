@@ -106,10 +106,10 @@ password is never shown.`,
 				if !strings.HasPrefix(sec, "sources.") && !cfg.IsSet(k.Name) {
 					line += "  # default"
 				}
-				fmt.Fprintln(w, line)
 				if k.Deprecated {
 					line += "  # deprecated, ignored"
 				}
+				fmt.Fprintln(w, line)
 				if k.Name == "clickhouse.username" {
 					fmt.Fprintf(w, "# password: %s\n", passwordStatus(cfg))
 					fmt.Fprintln(w, "# administrative credentials: never stored (asked for by `vario init` and `vario migrate`)")
