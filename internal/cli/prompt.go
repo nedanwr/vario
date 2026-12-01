@@ -23,6 +23,7 @@ type prompter struct {
 	w           io.Writer
 	in          io.Reader
 	interactive bool
+	hinted      bool // the arrow-key hint was shown
 
 	// Interrupt handling (see trapInterrupts).
 	mu       sync.Mutex
@@ -115,13 +116,18 @@ func (p *prompter) confirm(label string, def bool) (bool, error) {
 	}
 }
 
-// choose shows numbered options and returns the selected index.
+// choose shows numbered options and returns the selected index. On a
+// terminal the options are picked with the arrow keys (see chooseKeys);
+// otherwise, or if the terminal cannot be used that way, by typing a number.
 func (p *prompter) choose(label string, options []string, def int) (int, error) {
 	if !p.interactive {
 		return def, nil
 	}
 	if label != "" {
 		fmt.Fprintln(p.w, label)
+	}
+	if i, ok, err := p.chooseKeys(options, def); ok || err != nil {
+		return i, err
 	}
 	for i, o := range options {
 		mark := " "
