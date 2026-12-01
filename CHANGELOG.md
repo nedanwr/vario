@@ -22,6 +22,7 @@ Adds Codex as a third source. No schema migration or configuration change is nee
 - **One question for sources.** `vario init` lists T3 Code, Claude Code and Codex with where each was found and asks once to collect from every detected source; choosing sources and locations individually is still available.
 - `vario init` no longer suggests `vario backfill` for each source: `vario run` (and the background service) imports a new source's history on its first run. It no longer suggests `vario migrate` when it has just created the schema.
 - **`vario init` offers to start collecting.** After saving, init asks whether to install and start the background service (macOS), so `vario service install` is no longer a separate step. It is never installed without asking, the question is skipped when no source is enabled or the login check failed, and `--non-interactive` never installs it. "To run in the background: vario service install" is no longer suggested on platforms without the background service.
+- **Installers are served from the website.** The install commands are now `curl -fsSL https://vario.nedanwr.dev/install | sh` and `irm https://vario.nedanwr.dev/install.ps1 | iex`. They run the same scripts; the `raw.githubusercontent.com` commands keep working.
 - Shorter wording in `vario init`: a one-line introduction, "ClickHouse URL", a two-line warning for the content-collecting modes, and the arrow-key hint shown only above the first menu.
 
 ### Fixed

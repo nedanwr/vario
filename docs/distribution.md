@@ -1,6 +1,6 @@
 # Distribution
 
-Vario is currently distributed through **GitHub Releases**. Each release has the six archives, `checksums.txt`, `install.sh` and `install.ps1` attached. The installers download from there, and the commands people copy run the installer scripts from `raw.githubusercontent.com`. No other infrastructure is needed.
+Vario is currently distributed through **GitHub Releases**. Each release has the six archives, `checksums.txt`, `install.sh` and `install.ps1` attached. The installers download from there, and the commands people copy run the installer scripts from the website, `vario.nedanwr.dev`. No other infrastructure is needed.
 
 Download URLs are built in exactly one place in each installer, and the release workflow follows the installers' setting. Moving to Vario's own download domain (Cloudflare R2) later changes a few constants and turns on two dormant workflow jobs; see [Moving to a custom domain](#moving-to-a-custom-domain).
 
@@ -10,28 +10,28 @@ This document covers the URLs, the installers, the release workflow, publishing 
 
 | Platform     | Command                                                                                          |
 | ------------ | ------------------------------------------------------------------------------------------------ |
-| macOS, Linux | `curl -fsSL https://raw.githubusercontent.com/nedanwr/vario/master/scripts/install.sh \| sh`       |
-| Windows      | `irm https://raw.githubusercontent.com/nedanwr/vario/master/scripts/install.ps1 \| iex`           |
+| macOS, Linux | `curl -fsSL https://vario.nedanwr.dev/install \| sh`                                             |
+| Windows      | `irm https://vario.nedanwr.dev/install.ps1 \| iex`                                               |
 
 A specific version, a channel or another directory:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/nedanwr/vario/master/scripts/install.sh | sh -s -- --version v0.1.0-beta.1
-curl -fsSL https://raw.githubusercontent.com/nedanwr/vario/master/scripts/install.sh | sh -s -- --channel stable --install-dir ~/bin
+curl -fsSL https://vario.nedanwr.dev/install | sh -s -- --version v0.1.0-beta.1
+curl -fsSL https://vario.nedanwr.dev/install | sh -s -- --channel stable --install-dir ~/bin
 ```
 
 ```powershell
-$env:VARIO_VERSION = 'v0.1.0-beta.1'; irm https://raw.githubusercontent.com/nedanwr/vario/master/scripts/install.ps1 | iex
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/nedanwr/vario/master/scripts/install.ps1))) -Version v0.1.0-beta.1
+$env:VARIO_VERSION = 'v0.1.0-beta.1'; irm https://vario.nedanwr.dev/install.ps1 | iex
+& ([scriptblock]::Create((irm https://vario.nedanwr.dev/install.ps1))) -Version v0.1.0-beta.1
 ```
 
-To read the installer before running it: `curl -fsSLO https://raw.githubusercontent.com/nedanwr/vario/master/scripts/install.sh && less install.sh && sh install.sh`.
+To read the installer before running it: `curl -fsSL https://vario.nedanwr.dev/install -o install.sh && less install.sh && sh install.sh`.
 
 ## URLs
 
 | What                         | URL                                                                                              |
 | ---------------------------- | ------------------------------------------------------------------------------------------------ |
-| Installer (follows `master`) | `https://raw.githubusercontent.com/nedanwr/vario/master/scripts/install.sh` (and `install.ps1`)  |
+| Installer (follows `master`) | `https://vario.nedanwr.dev/install` (and `/install.ps1`)                                         |
 | Installer of one release     | `https://github.com/nedanwr/vario/releases/download/<tag>/install.sh` (and `install.ps1`)        |
 | Archives                     | `https://github.com/nedanwr/vario/releases/download/<tag>/vario_<version>_<os>_<arch>.tar.gz` (`.zip` for Windows) |
 | Checksums                    | `https://github.com/nedanwr/vario/releases/download/<tag>/checksums.txt`                         |
@@ -40,9 +40,9 @@ To read the installer before running it: `curl -fsSLO https://raw.githubusercont
 
 `<tag>` is the Git tag (`v0.1.0-beta.1`) and `<version>` is the tag without `v`. `<os>` is `darwin`, `linux` or `windows`, and `<arch>` is `amd64` or `arm64`. For example: `https://github.com/nedanwr/vario/releases/download/v0.1.0-beta.1/vario_0.1.0-beta.1_darwin_arm64.tar.gz`.
 
-- **The raw installer URL is stable.** It serves `scripts/install.sh` from `master`, which only changes through a release merge. GitHub caches it for about five minutes. After the move to a custom domain it keeps working, because the installer on `master` will then download from the new domain.
+- **The installer URL is stable.** The website serves `scripts/install.sh` at `/install` and `scripts/install.ps1` at `/install.ps1`, as they were in the commit it was built from (`website/src/pages/install.ts`, `install.ps1.ts`), as UTF-8 text cached for five minutes (`website/public/_headers`). The site is deployed on every push to `master`, and the installers on `master` only change through a release merge. The older `https://raw.githubusercontent.com/nedanwr/vario/master/scripts/install.sh` (and `install.ps1`) serves the same files and keeps working. After the move to a custom domain both keep working, because the installer on `master` will then download from the new domain.
 - **Do not link `releases/latest/download/...`.** GitHub's "latest" release skips prereleases, and every beta is a prerelease, so it returns 404 until the first stable release.
-- **The website** shows the two install commands above and the archive URLs of the newest published beta-channel release, built from the pattern above. It never hard-codes a version: every build looks the release up through the GitHub API (`website/src/config/release.ts`, same rules as the installers), and the release workflow redeploys the site once a release is verified. `VARIO_RELEASE_TAG` overrides the lookup; `GITHUB_TOKEN` authenticates it. A failed lookup fails the build, so the deployed site keeps its previous version.
+- **The website** serves the installers and shows the two install commands above and the archive URLs of the newest published beta-channel release, built from the pattern above. It never hard-codes a version: every build looks the release up through the GitHub API (`website/src/config/release.ts`, same rules as the installers), and the release workflow redeploys the site once a release is verified. `VARIO_RELEASE_TAG` overrides the lookup; `GITHUB_TOKEN` authenticates it. A failed lookup fails the build, so the deployed site keeps its previous version.
 
 ## Channels
 
@@ -160,7 +160,7 @@ Recommended:
 
 1. **Workflow permissions** (Settings → Actions → General): *Read repository contents permission*. The workflow requests `contents: write` only for the `publish` job.
 2. **Tag ruleset** (Settings → Rules → Rulesets → New tag ruleset): target `v*`, restrict creation, update and deletion to maintainers. Anyone who can push a `v*` tag on `master` can publish.
-3. The repository must be **public**: the installers and `raw.githubusercontent.com` downloads are anonymous.
+3. The repository must be **public**: the installers' GitHub API lookups and release downloads are anonymous.
 
 ## Publishing the beta
 
@@ -171,16 +171,16 @@ Follow [Development → Releases](development.md#releases) for the changelog, ch
 3. Afterwards, on clean accounts:
 
    ```bash
-   curl -fsSL https://raw.githubusercontent.com/nedanwr/vario/master/scripts/install.sh | sh
+   curl -fsSL https://vario.nedanwr.dev/install | sh
    vario version
    ```
 
-   On Windows: `irm https://raw.githubusercontent.com/nedanwr/vario/master/scripts/install.ps1 | iex`, then `vario version` in a new terminal.
+   On Windows: `irm https://vario.nedanwr.dev/install.ps1 | iex`, then `vario version` in a new terminal.
 
 ## Pre-launch checks
 
-- [ ] The repository is public, and `https://raw.githubusercontent.com/nedanwr/vario/master/scripts/install.sh` serves the new installer once it is merged. Before then, the README's install commands return 404, so merge the documentation together with, or just before, the tag.
-- [ ] Before the first release, `curl -fsSL https://raw.githubusercontent.com/nedanwr/vario/master/scripts/install.sh | sh` fails with "no beta release of Vario is published on GitHub yet" (and does not install anything).
+- [ ] The repository is public, and `https://vario.nedanwr.dev/install` serves the new installer once it is merged and the site is deployed.
+- [ ] Before the first release, `curl -fsSL https://vario.nedanwr.dev/install | sh` fails with "no beta release of Vario is published on GitHub yet" (and does not install anything).
 - [ ] After the release: the `verify` jobs passed; a clean-machine install works on macOS (arm64 and, if possible, Intel), Linux (amd64 and arm64) and Windows (amd64; arm64 if available); the installed binary reports `v0.1.0-beta.1`.
 - [ ] The release page lists the six archives, `checksums.txt`, `install.sh` and `install.ps1`, and is marked as a pre-release.
 
@@ -204,7 +204,7 @@ Follow [Development → Releases](development.md#releases) for the changelog, ch
 
 ## Moving to a custom domain
 
-The R2 publishing path is already in the repository and tested (`scripts/release/r2-publish.sh`, `test-r2-publish.sh`, and the `r2` and `promote` jobs). The workflow's `DOWNLOAD_BASE_URL` is currently `https://vario.nedanwr.dev`; change it if the domain ends up being, for example, `https://downloads.<domain>`. To switch:
+The R2 publishing path is already in the repository and tested (`scripts/release/r2-publish.sh`, `test-r2-publish.sh`, and the `r2` and `promote` jobs). The workflow's `DOWNLOAD_BASE_URL` is currently `https://downloads.vario.nedanwr.dev`. It cannot be `https://vario.nedanwr.dev`, which is the website's Worker; change it if the download host ends up being another one. To switch:
 
 1. **Cloudflare**: set up the bucket, custom domain and token as in [R2 and DNS](#r2-and-dns).
 2. **GitHub**: create the `release` environment with its secrets and variables, as in [GitHub environment](#github-environment).
@@ -214,9 +214,9 @@ The R2 publishing path is already in the repository and tested (`scripts/release
    - Update `INSTALL_SH_COMMAND`, `INSTALL_PS1_COMMAND` and `$InstallShCommand`, and the usage comments at the top of each file.
    - In `scripts/release/test-installers.sh`, update the "Defaults" check, which pins `github` on purpose.
    - Then `build` turns on `r2` and `promote`, and refuses to release if the two installers disagree.
-5. **Install commands**: if the installers should be served from their own host (`https://install.<domain>/install.sh`), connect that host to the same bucket as a second custom domain. The `promote` job publishes the root `install.sh` and `install.ps1`. To serve the script at the bare host (`curl -fsSL https://install.<domain> | sh`), add a Cloudflare URL rewrite from `/` to `/install.sh` (a rewrite, not a redirect). Update the README, `docs/getting-started.md`, this document and the website.
+5. **Install commands**: nothing to change. The website keeps serving the installers from `master`, which then download from the mirror. The `promote` job also publishes the root `install.sh` and `install.ps1` on the download host.
 6. **Older releases**: releases published before the switch exist only on GitHub. To make them installable from the mirror, download each release's assets from GitHub and run `TAG=<tag> DIST_DIR=<assets> INSTALLERS_DIR=<scripts> scripts/release/r2-publish.sh upload` with the R2 credentials. The checksums must match the GitHub assets. Then run `promote` for the newest one. Otherwise, only releases made after the switch are on the mirror, and `--version` for older ones must use `--source github`.
-7. GitHub Releases stay as a second copy: `publish` keeps attaching the same files. The old `raw.githubusercontent.com` commands keep working, because the installer on `master` then downloads from the mirror.
+7. GitHub Releases stay as a second copy: `publish` keeps attaching the same files. The website's commands and the old `raw.githubusercontent.com` ones keep working, because the installer on `master` then downloads from the mirror.
 
 ### Mirror layout
 

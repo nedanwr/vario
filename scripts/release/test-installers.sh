@@ -512,7 +512,7 @@ expect_fail "install.sh: 32-bit x86 unsupported" 'unsupported CPU architecture'
 run_sh Linux armv7l good
 expect_fail "install.sh: armv7 unsupported" 'unsupported CPU architecture'
 run_sh MINGW64_NT-10.0 x86_64 good
-expect_fail "install.sh: Git Bash points to install.ps1" 'raw.githubusercontent.com/nedanwr/vario/master/scripts/install.ps1'
+expect_fail "install.sh: Git Bash points to install.ps1" 'vario.nedanwr.dev/install.ps1'
 
 # Unwritable install directory (skipped as root, who can write anywhere).
 if [ "$(id -u)" != 0 ]; then
@@ -528,7 +528,7 @@ fi
 run_sh Linux x86_64 good --frobnicate
 expect_fail "install.sh: unknown option" 'unknown option'
 run_sh Linux x86_64 good --help
-expect_out "install.sh: --help shows the piped command" 'raw.githubusercontent.com/nedanwr/vario/master/scripts/install.sh | sh -s --'
+expect_out "install.sh: --help shows the piped command" 'vario.nedanwr.dev/install | sh -s --'
 
 # --- install.ps1 --------------------------------------------------------------
 
@@ -633,7 +633,7 @@ if [ "${SKIP_PWSH:-}" != 1 ] && command -v pwsh >/dev/null; then
   out=$(env -u OS pwsh -NoProfile -NonInteractive -File "$root/scripts/install.ps1" 2>&1)
   rc=$?
   set -e
-  expect_fail "install.ps1: refuses non-Windows and points to install.sh" 'raw.githubusercontent.com/nedanwr/vario/master/scripts/install.sh'
+  expect_fail "install.ps1: refuses non-Windows and points to install.sh" 'vario.nedanwr.dev/install'
   # irm | iex style: errors must not exit the caller's session.
   set +e
   out=$(env OS=Windows_NT PROCESSOR_ARCHITECTURE=AMD64 VARIO_GITHUB_API_URL="$base/api/missing" SSL_CERT_FILE="$SSL_CERT_FILE" LOCALAPPDATA="$PH/iex" \

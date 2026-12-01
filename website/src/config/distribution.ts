@@ -2,6 +2,7 @@
 // scripts/install.ps1 when moving to Vario's own download domain.
 
 import { resolveReleaseTag, type Channel } from "./release.ts";
+import { SITE_URL } from "./site.ts";
 
 export const GITHUB_REPO = "nedanwr/vario";
 export const REPO_URL = `https://github.com/${GITHUB_REPO}`;
@@ -11,7 +12,9 @@ export const LICENSE_URL = `${REPO_URL}/blob/master/LICENSE`;
 export const LICENSE_NAME = "Apache-2.0";
 export const RELEASES_URL = `${REPO_URL}/releases`;
 
-const INSTALLER_BASE_URL = `https://raw.githubusercontent.com/${GITHUB_REPO}/master/scripts`;
+// The site serves scripts/install.sh at /install and scripts/install.ps1 at
+// /install.ps1 (src/pages/install.ts, install.ps1.ts).
+const INSTALLER_BASE_URL = SITE_URL;
 
 const ASSET_BASE_URL = `${REPO_URL}/releases/download`;
 
@@ -33,7 +36,7 @@ export interface Installer {
   note: string;
 }
 
-const installShUrl = `${INSTALLER_BASE_URL}/install.sh`;
+const installShUrl = `${INSTALLER_BASE_URL}/install`;
 const installPs1Url = `${INSTALLER_BASE_URL}/install.ps1`;
 
 export const INSTALLERS: readonly Installer[] = [

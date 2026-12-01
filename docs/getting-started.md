@@ -7,11 +7,11 @@ Install Vario, connect it to ClickHouse and collect your first data. Configurati
 The quickest way is the installer, which downloads from [GitHub Releases](https://github.com/nedanwr/vario/releases):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/nedanwr/vario/master/scripts/install.sh | sh      # macOS, Linux
+curl -fsSL https://vario.nedanwr.dev/install | sh      # macOS, Linux
 ```
 
 ```powershell
-irm https://raw.githubusercontent.com/nedanwr/vario/master/scripts/install.ps1 | iex           # Windows (PowerShell 5.1 or 7)
+irm https://vario.nedanwr.dev/install.ps1 | iex       # Windows (PowerShell 5.1 or 7)
 ```
 
 It detects your OS and CPU (amd64 or arm64), installs the newest **beta** (the default channel; found through the GitHub API), checks the archive's SHA-256 checksum against the release's `checksums.txt`, and checks that the binary runs before it replaces anything. Defaults:
@@ -28,7 +28,7 @@ No administrator rights are needed, and the installer never touches `~/.vario` o
 - `--install-dir DIR` / `-InstallDir`, `VARIO_INSTALL_DIR`: another directory
 - `--force` / `-Force`: reinstall the same version or downgrade
 
-Pass options through the pipe with `sh -s --`, e.g. `curl -fsSL https://raw.githubusercontent.com/nedanwr/vario/master/scripts/install.sh | sh -s -- --version v0.1.0-beta.3`. On Windows, set the environment variable first: `$env:VARIO_VERSION = 'v0.1.0-beta.3'; irm https://raw.githubusercontent.com/nedanwr/vario/master/scripts/install.ps1 | iex`. Details are in [Distribution](distribution.md#installers).
+Pass options through the pipe with `sh -s --`, e.g. `curl -fsSL https://vario.nedanwr.dev/install | sh -s -- --version v0.1.0-beta.3`. On Windows, set the environment variable first: `$env:VARIO_VERSION = 'v0.1.0-beta.3'; irm https://vario.nedanwr.dev/install.ps1 | iex`. Details are in [Distribution](distribution.md#installers).
 
 To download manually, prebuilt archives for macOS, Linux and Windows (amd64 and arm64) and a `checksums.txt` file are attached to each [GitHub Release](https://github.com/nedanwr/vario/releases); beta versions are GitHub pre-releases there. For example, `https://github.com/nedanwr/vario/releases/download/v0.1.0-beta.3/vario_0.1.0-beta.3_linux_amd64.tar.gz`. Each archive contains the executable, `LICENSE`, `README.md` and `THIRD_PARTY_LICENSES.txt`; the documentation linked from the README is on GitHub. The background service is available on macOS only (see [Background service](operations.md#background-service)). Download the archive for your platform, [verify its checksum](#verifying-downloads), extract it, and put `vario` (`vario.exe` on Windows) on your `PATH`. The macOS binaries are not signed or notarized; see [Code signing](#code-signing).
 

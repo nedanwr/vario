@@ -28,13 +28,13 @@ Vario runs as a single process, in the foreground or as a per-user background se
 macOS and Linux:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/nedanwr/vario/master/scripts/install.sh | sh
+curl -fsSL https://vario.nedanwr.dev/install | sh
 ```
 
 Windows (PowerShell):
 
 ```powershell
-irm https://raw.githubusercontent.com/nedanwr/vario/master/scripts/install.ps1 | iex
+irm https://vario.nedanwr.dev/install.ps1 | iex
 ```
 
 The installer picks the build for your OS and CPU, installs the current beta from [GitHub Releases](https://github.com/nedanwr/vario/releases), verifies its SHA-256 checksum, and puts `vario` in a per-user directory (`~/.local/bin`; `%LOCALAPPDATA%\Programs\Vario` on Windows). It needs no administrator rights, never touches your configuration and never starts the background service. Add `--version v0.1.0-beta.3` (`-Version` on Windows) for a specific version; see [Installing](docs/getting-started.md#install-and-build) for all options. `vario version` prints the version, commit and build date.

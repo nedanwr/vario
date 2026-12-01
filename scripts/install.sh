@@ -1,8 +1,8 @@
 #!/bin/sh
 # Vario installer for macOS and Linux.
 #
-#   curl -fsSL https://raw.githubusercontent.com/nedanwr/vario/master/scripts/install.sh | sh
-#   curl -fsSL https://raw.githubusercontent.com/nedanwr/vario/master/scripts/install.sh | sh -s -- --version v0.1.0-beta.1
+#   curl -fsSL https://vario.nedanwr.dev/install | sh
+#   curl -fsSL https://vario.nedanwr.dev/install | sh -s -- --version v0.1.0-beta.1
 #
 # Downloads a release archive (from GitHub Releases by default; see "Download
 # source" below), verifies its SHA-256 checksum, and installs the `vario`
@@ -37,8 +37,8 @@ set -eu
 #                 serving releases/<tag>/<file> and channels/<channel>.txt.
 DEFAULT_SOURCE='github'
 GITHUB_REPO='nedanwr/vario'
-INSTALL_SH_COMMAND='curl -fsSL https://raw.githubusercontent.com/nedanwr/vario/master/scripts/install.sh | sh'
-INSTALL_PS1_COMMAND='irm https://raw.githubusercontent.com/nedanwr/vario/master/scripts/install.ps1 | iex'
+INSTALL_SH_COMMAND='curl -fsSL https://vario.nedanwr.dev/install | sh'
+INSTALL_PS1_COMMAND='irm https://vario.nedanwr.dev/install.ps1 | iex'
 # GitHub endpoints; overridable (https:// only) for tests and GitHub mirrors.
 GITHUB_URL=${VARIO_GITHUB_URL:-https://github.com}
 GITHUB_API_URL=${VARIO_GITHUB_API_URL:-https://api.github.com}
