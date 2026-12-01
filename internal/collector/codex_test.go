@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -103,17 +104,28 @@ func TestRunCollectsT3CodeAndCodexTogether(t *testing.T) {
 		}
 	}
 
-	// Codex compresses and archives the rollout: nothing is sent again.
+	// Codex compresses and archives the rollout: only the conversation is
+	// sent again, now marked archived.
 	waitUntil(t, "an empty spool", func() bool { st, _ := store.Stats(ctx); return st.Rows == 0 })
+	sink.mu.Lock()
 	inserts := len(sink.inserts)
+	sink.mu.Unlock()
 	main.Compress()
 	main.Archive()
+	waitUntil(t, "the archived conversation", func() bool {
+		attrs, _ := sink.latest(model.TableConversations, "conversation_id")[main.ID]["attributes"].(string)
+		return strings.Contains(attrs, `"archived":true`)
+	})
 	time.Sleep(300 * time.Millisecond)
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	if n := len(sink.inserts) - inserts; n != 0 {
-		t.Fatalf("a moved and compressed rollout inserted %d batches", n)
+	sink.mu.Lock()
+	defer sink.mu.Unlock()
+	for _, in := range sink.inserts[inserts:] {
+		if in.table != model.TableConversations {
+			t.Fatalf("a moved and compressed rollout inserted into %s", in.table)
+		}
 	}
 }

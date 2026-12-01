@@ -398,9 +398,13 @@ func TestMovedAndCompressedRolloutsAreNotReadAgain(t *testing.T) {
 		t.Fatalf("compressed rollout: %d records, cursor updated %t", n, cur2 != cur)
 	}
 	th.Archive()
-	cur3, n := drain(t, src, cur2, 100, newDB(t))
-	if n != 0 || cur3 == cur2 {
+	arch := newDB(t)
+	cur3, n := drain(t, src, cur2, 100, arch)
+	if n != 1 || cur3 == cur2 {
 		t.Fatalf("archived rollout: %d records, cursor updated %t", n, cur3 != cur2)
+	}
+	if conv := arch.conv(th.ID); conv == nil || !strings.Contains(conv.Attributes, `"archived":true`) {
+		t.Fatalf("archiving should update the conversation: %+v", conv)
 	}
 	if _, n := drain(t, src, cur3, 100, newDB(t)); n != 0 {
 		t.Fatalf("unchanged: %d records", n)
@@ -644,5 +648,72 @@ func TestCorruptCompressedRolloutIsSkippedUntilItChanges(t *testing.T) {
 	rep, _ := Inspect(ctx, f.Home)
 	if len(rep.Unreadable) != 1 {
 		t.Fatalf("inspect: %+v", rep)
+	}
+}
+
+func TestUnarchivedConversationDropsArchivedFlag(t *testing.T) {
+	f := cxt.New(t)
+	th := f.Thread(cxt.TUI)
+	th.Conversation("a")
+	th.Archive()
+	src := New(f.Home, policy(t, config.ModeMetrics), 100)
+	d := newDB(t)
+	cur := snapshot(t, src, "", false, d)
+	if conv := d.conv(th.ID); !strings.Contains(conv.Attributes, `"archived":true`) {
+		t.Fatalf("archived conversation: %+v", conv)
+	}
+	dst := filepath.Join(filepath.Dir(filepath.Dir(th.Path)), "sessions", filepath.Base(th.Path))
+	if err := os.Rename(th.Path, dst); err != nil {
+		t.Fatal(err)
+	}
+	if _, n := drain(t, src, cur, 100, d); n != 1 {
+		t.Fatalf("unarchived rollout: %d records", n)
+	}
+	if conv := d.conv(th.ID); strings.Contains(conv.Attributes, `"archived"`) {
+		t.Fatalf("unarchived conversation still archived: %+v", conv)
+	}
+}
+
+func TestUnreadableCompressedRolloutIsRetried(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("permissions are not enforced for root")
+	}
+	f := cxt.New(t)
+	th := f.Thread(cxt.TUI)
+	th.Conversation("a")
+	th.Compress()
+	if err := os.Chmod(th.Path, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(th.Path, 0o600) })
+	src := New(f.Home, policy(t, config.ModeMetrics), 100)
+	if _, err := src.Snapshot(ctx, "", false, newDB(t).emit); err == nil {
+		t.Fatal("a rollout without read permission should fail the read, not be skipped")
+	}
+	if err := os.Chmod(th.Path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d := newDB(t)
+	cur := snapshot(t, src, "", false, d)
+	if d.count(model.TableProviderTurns) != 2 {
+		t.Fatalf("provider turns once readable: %d", d.count(model.TableProviderTurns))
+	}
+
+	// Also when the cursor already knows the rollout.
+	th2 := f.Thread(cxt.TUI)
+	th2.Conversation("b")
+	th2.Compress()
+	if err := os.Chmod(th2.Path, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(th2.Path, 0o600) })
+	if _, err := src.Changes(ctx, cur, 100); err == nil {
+		t.Fatal("Changes should fail while the rollout is unreadable")
+	}
+	if err := os.Chmod(th2.Path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, n := drain(t, src, cur, 100, d); n == 0 || d.count(model.TableProviderTurns) != 4 {
+		t.Fatalf("after permission restored: %d records, %d provider turns", n, d.count(model.TableProviderTurns))
 	}
 }

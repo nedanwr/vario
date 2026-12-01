@@ -202,6 +202,9 @@ func (s *Source) list() (listing, error) {
 	return scanRollouts(s.root)
 }
 
+// isArchived reports whether rel (see rollout.rel) is in archived_sessions.
+func isArchived(rel string) bool { return strings.HasPrefix(rel, archivedDir+"/") }
+
 // gone reports whether err means that a path no longer exists.
 func gone(err error) bool { return errors.Is(err, fs.ErrNotExist) }
 
@@ -293,7 +296,12 @@ type content interface {
 // ones are skipped (and reported by doctor).
 const maxDecompressed = 1 << 30
 
-var errTooLarge = errors.New("compressed rollout too large")
+var (
+	errTooLarge = errors.New("compressed rollout too large")
+	// errCorrupt means the compressed content itself cannot be decoded, as
+	// opposed to the file not being readable right now.
+	errCorrupt = errors.New("compressed rollout corrupt")
+)
 
 type memContent struct{ *bytes.Reader }
 
@@ -342,7 +350,11 @@ func decompress(r io.Reader) ([]byte, error) {
 		if errors.Is(err, zstd.ErrDecoderSizeExceeded) || errors.Is(err, zstd.ErrWindowSizeExceeded) {
 			return nil, errTooLarge
 		}
-		return nil, fmt.Errorf("decompress: %w", err)
+		var pe *fs.PathError
+		if errors.As(err, &pe) {
+			return nil, err // reading the file failed: try again later
+		}
+		return nil, fmt.Errorf("%w: %v", errCorrupt, err)
 	}
 	if len(b) > maxDecompressed {
 		return nil, errTooLarge
@@ -533,11 +545,12 @@ func (s *Source) readFile(ctx context.Context, t rollout, fst *fileState, b *bat
 		switch {
 		case gone(err):
 			return nil // deleted (or moved) while listing; found again on the next read
-		case t.zst:
+		case errors.Is(err, errTooLarge) || errors.Is(err, errCorrupt):
 			// Too large to decompress, or corrupt: skipped until the file
 			// changes (doctor reports it). Codex removes the plain rollout
 			// only once its compressed copy is complete, and the plain one
-			// is read while both exist.
+			// is read while both exist. Other errors (no permission, I/O)
+			// may be temporary and are returned, so the read is retried.
 			fst.Rel, fst.Size, fst.MTime, fst.Skipped = t.rel, t.size, t.mod, true
 			return nil
 		}
@@ -546,6 +559,9 @@ func (s *Source) readFile(ctx context.Context, t rollout, fst *fileState, b *bat
 	defer f.Close()
 	size := f.size
 	fst.Skipped = false
+	// Archiving moves the rollout without changing its content: the
+	// conversation is emitted again so that its archived flag follows.
+	moved := fst.Rel != "" && isArchived(fst.Rel) != t.archived
 	if fst.Off > 0 {
 		same, err := fst.verify(f, size)
 		if err != nil {
@@ -557,6 +573,9 @@ func (s *Source) readFile(ctx context.Context, t rollout, fst *fileState, b *bat
 	}
 	fst.Rel = t.rel
 	n := newNormalizer(s, t, fst, b)
+	if moved && fst.Off > 0 {
+		n.dirty = true
+	}
 	start := fst.Off
 	r := bufio.NewReaderSize(io.NewSectionReader(f, start, size-start), 256<<10)
 	off := start
