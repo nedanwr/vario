@@ -171,9 +171,14 @@ func (w *wizard) quickSetup() error {
 			return err
 		}
 	default:
-		if ok, err := w.offerPending(name); err != nil {
+		ok, err := w.envNewPassword(name)
+		if err == nil && !ok {
+			ok, err = w.offerPending(name)
+		}
+		if err != nil {
 			return err
-		} else if !ok {
+		}
+		if !ok {
 			pw, err := clickhouse.GeneratePassword()
 			if err != nil {
 				return err
@@ -544,6 +549,9 @@ func (w *wizard) newUser(db string) (userChoice, error) {
 
 // newPassword asks for the new user's password, or generates one.
 func (w *wizard) newPassword(user string) error {
+	if ok, err := w.envNewPassword(user); err != nil || ok {
+		return err
+	}
 	if ok, err := w.offerPending(user); err != nil || ok {
 		return err
 	}
@@ -581,6 +589,23 @@ func (w *wizard) newPassword(user string) error {
 		w.printf("\n")
 		return nil
 	}
+}
+
+// envNewPassword makes a user created by this setup use the password from
+// $VARIO_CLICKHOUSE_PASSWORD when it is set: that password takes precedence for
+// every login check and run, so the user must be created with it. Like any
+// password from the environment, it is not saved to the password file.
+func (w *wizard) envNewPassword(user string) (bool, error) {
+	if !w.pwFromEnv {
+		return false, nil
+	}
+	pw := os.Getenv(config.EnvPassword)
+	if pw == "" {
+		return false, withCode(ExitUsage, fmt.Errorf("$%s is set but empty; a new user needs a password. Set it or unset it so that one is generated", config.EnvPassword))
+	}
+	w.pwAction, w.pwValue, w.pwGenerated = pwKeep, pw, false
+	w.printf("User %s will be created with the password from $%s; it is not saved.\n\n", user, config.EnvPassword)
+	return true, nil
 }
 
 func (w *wizard) existingUser(db, preset string) (userChoice, error) {
