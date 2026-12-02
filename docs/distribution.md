@@ -208,7 +208,7 @@ The R2 publishing path is already in the repository and tested (`scripts/release
 
 The switch is staged, because the installers' default is public as soon as it reaches `master`: the website serves the installers from `master` on every push, and `raw.githubusercontent.com` does too. An installer that defaults to an empty mirror fails, since `channels/beta.txt` does not exist yet. So GitHub stays the default until the mirror holds a release and its channel files, and the switched installers have installed from it.
 
-1. **Cloudflare**: set up the bucket, custom domain and token as in [R2 and DNS](#r2-and-dns).
+1. **Cloudflare**: set up the bucket, custom domain and token as in [R2 and DNS](#r2-and-dns), then run the [mirror pre-launch checks](#mirror-pre-launch-checks). They expect an empty mirror, so they must pass before step 5 seeds it.
 2. **GitHub**: create the `release` environment with its secrets and variables, as in [GitHub environment](#github-environment).
 3. **Workflow**: set `DOWNLOAD_BASE_URL` in `.github/workflows/release.yml` to the download host, e.g. `https://downloads.<domain>`. On its own this changes nothing: `r2` and `promote` stay off while the installers default to `github`.
 4. **Installers, on a branch**: in both scripts, change the "Download source" block. **Do not merge this to `master` yet.**
@@ -219,7 +219,7 @@ The switch is staged, because the installers' default is public as soon as it re
    - `INSTALLERS_DIR` must be the branch's switched installers: `r2-publish.sh` refuses installers that do not download from the mirror. The mirror's `releases/<tag>/install.*` of a seeded release are therefore not the copies attached on GitHub.
    - The checksums must match the GitHub assets. Older releases that are not seeded can only be installed with `--source github`.
 6. **Validate** before anything public changes:
-   - The [mirror pre-launch checks](#mirror-pre-launch-checks), and `curl -fsS https://<download host>/channels/beta.txt` prints the seeded tag.
+   - `curl -fsS https://<download host>/channels/beta.txt` prints the seeded tag.
    - On clean accounts, run the branch's `scripts/install.sh` (macOS, Linux) and `scripts/install.ps1` (Windows) without options: they must install the seeded tag from the mirror. Repeat with `--version <tag>`.
    - If anything fails, fix the mirror and validate again. Nothing public has changed: `master`, the website and the existing commands still use GitHub.
 7. **Switch**: merge the branch to `master` as part of the next release and push its tag. `build` turns on `r2` and `promote`, and refuses to release if the two installers disagree. `r2` uploads and verifies the release on the mirror before `publish`, and `promote` moves the channels after it.
