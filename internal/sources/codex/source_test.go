@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -685,6 +686,9 @@ func TestUnarchivedConversationDropsArchivedFlag(t *testing.T) {
 }
 
 func TestUnreadableCompressedRolloutIsRetried(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("file permission bits do not deny reads on Windows")
+	}
 	if os.Geteuid() == 0 {
 		t.Skip("permissions are not enforced for root")
 	}
