@@ -357,6 +357,11 @@ func (f *fakeCH) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	// A change may have failed to be kept while the body was being read.
+	if f.down {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
 	name, u, ok := f.authenticate(r)
 	if !ok {
 		fail(http.StatusForbidden, 516, name+": Authentication failed: password is incorrect, or there is no user with such name. (AUTHENTICATION_FAILED)")
