@@ -136,6 +136,9 @@ func (a *app) startDryRun() (stop func(), err error) {
 `, dir, dryRunURL, fakeState, dryRunAdminUser, dryRunAdminPass, dryRunExistDB, dryRunExistUser, dryRunExistPass, removeDirCommand(runtime.GOOS, dir))
 	return func() {
 		_ = srv.Close()
+		// srv.Close closes only listeners Serve has started using; if its
+		// goroutine has not run yet, the port would stay bound.
+		_ = ln.Close()
 		dryRunURL = ""
 		fmt.Fprintf(a.stdout, "\n(Dry run finished. The fake ClickHouse is gone; the commands above would use your real\nconfiguration. The sandbox configuration is in %s.)\n", dir)
 	}, nil
