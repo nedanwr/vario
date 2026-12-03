@@ -11,7 +11,7 @@ import (
 // tokens returns the token of every queued entry of the selected destination, by id.
 func tokens(t *testing.T, s *Store) map[int64]string {
 	t.Helper()
-	es, err := s.Due(ctx, time.Now().Add(time.Hour), 1<<30)
+	es, err := s.Due(ctx, time.Now().Add(time.Hour), 1<<30, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

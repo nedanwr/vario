@@ -231,6 +231,7 @@ func newCollector(cfg *config.Config, store *spool.Store, sink collector.Sink, s
 		BatchSize:         cfg.Collector.BatchSize,
 		FlushInterval:     cfg.ClickHouse.FlushInterval.Duration,
 		MaxInsertRows:     cfg.ClickHouse.MaxInsertRows,
+		MaxInsertBytes:    cfg.ClickHouse.MaxInsertMB << 20,
 		RetryInitial:      cfg.ClickHouse.RetryInitialBackoff.Duration,
 		RetryMax:          cfg.ClickHouse.RetryMaxBackoff.Duration,
 		PolicyFingerprint: policy.Fingerprint(),

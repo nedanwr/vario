@@ -126,7 +126,7 @@ func TestIntegrationD1UncheckpointedInsertSurvivesPartitionRestore(t *testing.T)
 	// The process dies after ClickHouse acknowledged the inserts, before
 	// anything about them reached the spool.
 	crash := func(e *recoveryEnv, c *Collector, sink *faultSink) {
-		entries, err := e.store.Due(ctx, time.Now(), 1<<30)
+		entries, err := e.store.Due(ctx, time.Now(), 1<<30, 0)
 		if err != nil {
 			e.t.Fatal(err)
 		}

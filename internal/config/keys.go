@@ -197,6 +197,7 @@ var keys = append([]Key{
 	durKey("clickhouse.timeout", "request timeout", func(c *Config) *Duration { return &c.ClickHouse.Timeout }),
 	durKey("clickhouse.flush_interval", "minimum interval between delivery rounds", func(c *Config) *Duration { return &c.ClickHouse.FlushInterval }),
 	intKey("clickhouse.max_insert_rows", "rows per insert", func(c *Config) *int { return &c.ClickHouse.MaxInsertRows }),
+	intKey("clickhouse.max_insert_mb", "uncompressed MB per insert", func(c *Config) *int { return &c.ClickHouse.MaxInsertMB }),
 	durKey("clickhouse.retry_initial_backoff", "first retry delay", func(c *Config) *Duration { return &c.ClickHouse.RetryInitialBackoff }),
 	durKey("clickhouse.retry_max_backoff", "longest retry delay", func(c *Config) *Duration { return &c.ClickHouse.RetryMaxBackoff }),
 	pathKey("clickhouse.ca_file", "custom CA bundle (PEM)", func(c *Config) *string { return &c.ClickHouse.CAFile }),

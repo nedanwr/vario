@@ -12,7 +12,7 @@ import (
 
 func queuedIDs(t *testing.T, s *Store) []int64 {
 	t.Helper()
-	entries, err := s.Due(ctx, time.Now().Add(time.Hour), 1000)
+	entries, err := s.Due(ctx, time.Now().Add(time.Hour), 1000, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

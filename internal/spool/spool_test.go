@@ -133,7 +133,7 @@ func TestDueAckFail(t *testing.T) {
 	if _, err := s.Commit(ctx, "src", recs, nil, CommitOptions{MaxRowsPerEntry: 2}); err != nil {
 		t.Fatal(err)
 	}
-	all, err := s.Due(ctx, time.Now(), 100)
+	all, err := s.Due(ctx, time.Now(), 100, 0)
 	if err != nil || len(all) != 3 || all[0].Rows != 2 || all[2].Rows != 1 {
 		t.Fatalf("entries: %+v %v", all, err)
 	}
@@ -141,14 +141,14 @@ func TestDueAckFail(t *testing.T) {
 	if err != nil || strings.Count(string(body), "\n") != 2 || !strings.Contains(string(body), `"message_id":"a"`) {
 		t.Fatalf("body: %q %v", body, err)
 	}
-	if limited, _ := s.Due(ctx, time.Now(), 3); len(limited) != 1 {
+	if limited, _ := s.Due(ctx, time.Now(), 3, 0); len(limited) != 1 {
 		t.Fatalf("row limit should cap entries: %d", len(limited))
 	}
 
 	if err := s.Fail(ctx, []int64{all[0].ID}, time.Now().Add(time.Hour), "boom"); err != nil {
 		t.Fatal(err)
 	}
-	due, _ := s.Due(ctx, time.Now(), 100)
+	due, _ := s.Due(ctx, time.Now(), 100, 0)
 	if len(due) != 2 || due[0].ID == all[0].ID {
 		t.Fatalf("failed entry should wait for its retry time: %+v", due)
 	}
@@ -163,7 +163,7 @@ func TestDueAckFail(t *testing.T) {
 	if !ok || time.Until(next) < 50*time.Minute {
 		t.Fatalf("next due: %v %t", next, ok)
 	}
-	later, _ := s.Due(ctx, time.Now().Add(2*time.Hour), 100)
+	later, _ := s.Due(ctx, time.Now().Add(2*time.Hour), 100, 0)
 	if len(later) != 1 || later[0].Attempts != 1 {
 		t.Fatalf("retry entry: %+v", later)
 	}
@@ -256,4 +256,96 @@ func deadPID(t *testing.T) int {
 		t.Fatal(err)
 	}
 	return cmd.Process.Pid
+}
+
+// TestByteLimit checks that entries and delivery rounds are bounded by bytes
+// as well as rows, and that splitting keeps every row exactly once and in
+// order.
+func TestByteLimit(t *testing.T) {
+	s, _ := open(t, 0)
+	var recs []model.Record
+	for i, n := range []int{100, 100, 100, 5000, 100, 100} {
+		recs = append(recs, msg(string(rune('a'+i)), strings.Repeat("x", n), 1))
+	}
+	if _, err := s.Commit(ctx, "src", recs, nil, CommitOptions{MaxRowsPerEntry: 100, MaxBytesPerEntry: 1000}); err != nil {
+		t.Fatal(err)
+	}
+	all, err := s.Due(ctx, time.Now(), 1000, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	var sizes []int
+	for _, e := range all {
+		body, err := e.Body()
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(strings.TrimSuffix(string(body), "\n"), "\n")
+		if len(lines) != e.Rows {
+			t.Fatalf("entry %d: %d lines, %d rows", e.ID, len(lines), e.Rows)
+		}
+		for _, l := range lines {
+			var row struct {
+				MessageID string `json:"message_id"`
+			}
+			if err := json.Unmarshal([]byte(l), &row); err != nil {
+				t.Fatal(err)
+			}
+			ids = append(ids, row.MessageID)
+		}
+		sizes = append(sizes, len(body))
+		if len(body) > 1000 && e.Rows != 1 {
+			t.Fatalf("entry %d holds %d bytes in %d rows; only a single larger row may exceed the limit", e.ID, len(body), e.Rows)
+		}
+	}
+	if got := strings.Join(ids, ""); got != "abcdef" {
+		t.Fatalf("rows after splitting: %q, want each row once, in order", got)
+	}
+	if len(all) != 4 { // ab, c, d (alone, larger than the limit), ef
+		t.Fatalf("entries: %d, sizes %v", len(all), sizes)
+	}
+
+	// A round takes entries up to the byte limit, and always the first one.
+	if due, _ := s.Due(ctx, time.Now(), 1000, sizes[0]+sizes[1]); len(due) != 2 {
+		t.Fatalf("byte limit should cap a round at 2 entries: %d", len(due))
+	}
+	if due, _ := s.Due(ctx, time.Now(), 1000, 1); len(due) != 1 || due[0].ID != all[0].ID {
+		t.Fatalf("an entry larger than the limit must still be delivered: %+v", due)
+	}
+}
+
+func TestSplitLines(t *testing.T) {
+	l := func(n int) []byte { return []byte(strings.Repeat("x", n)) }
+	for _, tc := range []struct {
+		name             string
+		lines            []int
+		maxRows, maxByte int
+		want             []int // rows per chunk
+	}{
+		{"rows only", []int{1, 1, 1, 1, 1}, 2, 0, []int{2, 2, 1}},
+		{"bytes", []int{4, 4, 4}, 10, 10, []int{2, 1}}, // 5+5, then 5
+		{"exact fit", []int{4, 4}, 10, 10, []int{2}},
+		{"oversized line alone", []int{1, 20, 1}, 10, 10, []int{1, 1, 1}},
+		{"empty", nil, 10, 10, nil},
+	} {
+		var lines [][]byte
+		for _, n := range tc.lines {
+			lines = append(lines, l(n))
+		}
+		var got []int
+		total := 0
+		for _, c := range splitLines(lines, tc.maxRows, tc.maxByte) {
+			got = append(got, len(c))
+			total += len(c)
+		}
+		if total != len(lines) || len(got) != len(tc.want) {
+			t.Fatalf("%s: chunks %v, want %v", tc.name, got, tc.want)
+		}
+		for i := range got {
+			if got[i] != tc.want[i] {
+				t.Fatalf("%s: chunks %v, want %v", tc.name, got, tc.want)
+			}
+		}
+	}
 }

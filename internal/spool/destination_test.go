@@ -158,7 +158,7 @@ func TestPendingIsBoundToDestination(t *testing.T) {
 	if res.Previous == nil || res.Previous.ID != a || res.Previous.Pending != 2 {
 		t.Fatalf("the change must report the previous destination's queue: %+v", res)
 	}
-	if due, _ := s.Due(ctx, time.Now(), 100); len(due) != 0 {
+	if due, _ := s.Due(ctx, time.Now(), 100, 0); len(due) != 0 {
 		t.Fatalf("entries of another destination must not be due: %+v", due)
 	}
 	if _, ok, _ := s.Cursor(ctx, "src"); ok {
@@ -176,7 +176,7 @@ func TestPendingIsBoundToDestination(t *testing.T) {
 	if n, err := s.MovePending(ctx, a, b); err != nil || n != 2 {
 		t.Fatalf("move: %d %v", n, err)
 	}
-	if due, _ := s.Due(ctx, time.Now(), 100); len(due) != 2 {
+	if due, _ := s.Due(ctx, time.Now(), 100, 0); len(due) != 2 {
 		t.Fatalf("moved entries are due for the new destination: %+v", due)
 	}
 	if n, err := s.DiscardPending(ctx, b); err != nil || n != 3 {
@@ -197,7 +197,7 @@ func TestTakingPendingInvalidatesSyncState(t *testing.T) {
 			if _, err := s.Commit(ctx, "src", []model.Record{msg("m1", "a", 1)}, ptr("c1"), CommitOptions{}); err != nil {
 				t.Fatal(err)
 			}
-			due, _ := s.Due(ctx, time.Now(), 100)
+			due, _ := s.Due(ctx, time.Now(), 100, 0)
 			if err := s.Ack(ctx, []int64{due[0].ID}); err != nil {
 				t.Fatal(err)
 			}
@@ -220,7 +220,7 @@ func TestTakingPendingInvalidatesSyncState(t *testing.T) {
 			}
 			// The policy is honoured: moved rows are due for B, discarded rows are gone.
 			want := map[string]int{"move": 3, "discard": 1}[mode]
-			if due, _ := s.Due(ctx, time.Now(), 100); len(due) != want {
+			if due, _ := s.Due(ctx, time.Now(), 100, 0); len(due) != want {
 				t.Fatalf("%s: %d entries due for the new destination, want %d", mode, len(due), want)
 			}
 			// B's own state is untouched.
@@ -251,7 +251,7 @@ func TestTakingNothingKeepsSyncState(t *testing.T) {
 	if _, err := s.Commit(ctx, "src", []model.Record{msg("m1", "a", 1)}, ptr("ca"), CommitOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	due, _ := s.Due(ctx, time.Now(), 100)
+	due, _ := s.Due(ctx, time.Now(), 100, 0)
 	if err := s.Ack(ctx, []int64{due[0].ID}); err != nil {
 		t.Fatal(err)
 	}
@@ -425,7 +425,7 @@ func TestRetainedRowsCanBeMovedOrDiscardedLater(t *testing.T) {
 			if _, err := s.MovePending(ctx, b, a); err == nil {
 				t.Fatal("moving rows to a replaced destination must fail")
 			}
-			if due, _ := s.Due(ctx, time.Now(), 100); len(due) != 1 {
+			if due, _ := s.Due(ctx, time.Now(), 100, 0); len(due) != 1 {
 				t.Fatalf("a refused move must change nothing: %d entries due", len(due))
 			}
 			// An interrupted operation changes nothing.
@@ -454,7 +454,7 @@ func TestRetainedRowsCanBeMovedOrDiscardedLater(t *testing.T) {
 			if d := kept(s); d.Pending != 2 || d.Cursors != 1 {
 				t.Fatalf("after a restart: %+v", d)
 			}
-			if due, _ := s.Due(ctx, time.Now(), 100); len(due) != 1 {
+			if due, _ := s.Due(ctx, time.Now(), 100, 0); len(due) != 1 {
 				t.Fatalf("kept rows must not be due for the active destination: %d entries", len(due))
 			}
 
@@ -471,7 +471,7 @@ func TestRetainedRowsCanBeMovedOrDiscardedLater(t *testing.T) {
 				t.Fatalf("after %s: %+v", mode, d)
 			}
 			want := map[string]int{"move": 3, "discard": 1}[mode]
-			if due, _ := s.Due(ctx, time.Now(), 100); len(due) != want {
+			if due, _ := s.Due(ctx, time.Now(), 100, 0); len(due) != want {
 				t.Fatalf("%s: %d entries due for the active destination, want %d", mode, len(due), want)
 			}
 			if cur, ok, _ := s.Cursor(ctx, "src"); !ok || cur != "cb" {
@@ -486,7 +486,7 @@ func TestRetainedRowsCanBeMovedOrDiscardedLater(t *testing.T) {
 			if err != nil || n != 0 {
 				t.Fatalf("repeated %s: %d %v", mode, n, err)
 			}
-			if due, _ := s.Due(ctx, time.Now(), 100); len(due) != want {
+			if due, _ := s.Due(ctx, time.Now(), 100, 0); len(due) != want {
 				t.Fatalf("a repeated %s must change nothing", mode)
 			}
 		})

@@ -322,8 +322,11 @@ type CommitOptions struct {
 	// re-send is a historical replay: start it with BeginReplay, so that
 	// ClickHouse does not take it for a retry of the earlier delivery.
 	Force bool
-	// MaxRowsPerEntry bounds queue entry size.
-	MaxRowsPerEntry int
+	// MaxRowsPerEntry and MaxBytesPerEntry (uncompressed, 0: no limit) bound
+	// queue entry size. A row larger than MaxBytesPerEntry gets an entry of
+	// its own.
+	MaxRowsPerEntry  int
+	MaxBytesPerEntry int
 	// VerifiedDestination is the destination whose policy generation this
 	// process verified against its database (see VerifyLineage), 0 if none.
 	VerifiedDestination int64
@@ -434,12 +437,11 @@ func (s *Store) Commit(ctx context.Context, sourceID string, recs []model.Record
 				return res, err
 			}
 		}
-		for start := 0; start < len(lines); start += maxRows {
-			end := min(start+maxRows, len(lines))
-			if err := insertEntry(ctx, tx, s.dest, replay, table, lines[start:end]); err != nil {
+		for _, chunk := range splitLines(lines, maxRows, opts.MaxBytesPerEntry) {
+			if err := insertEntry(ctx, tx, s.dest, replay, table, chunk); err != nil {
 				return res, err
 			}
-			res.Enqueued += end - start
+			res.Enqueued += len(chunk)
 		}
 	}
 	if cursor != nil {
@@ -491,6 +493,26 @@ func encodeRecord(r model.Record, gen uint64, fp string) (line []byte, hash stri
 		return nil, "", fmt.Errorf("encode %s/%s: %w", r.Table, r.Key, err)
 	}
 	return line, hex.EncodeToString(h.Sum(nil)[:16]), nil
+}
+
+// splitLines splits lines into consecutive chunks of at most maxRows lines
+// and, when maxBytes > 0, at most maxBytes bytes as queued (each line with its
+// newline). A line longer than maxBytes is a chunk of its own.
+func splitLines(lines [][]byte, maxRows, maxBytes int) [][][]byte {
+	var chunks [][][]byte
+	start, size := 0, 0
+	for i, l := range lines {
+		n := len(l) + 1
+		if i > start && (i-start >= maxRows || (maxBytes > 0 && size+n > maxBytes)) {
+			chunks = append(chunks, lines[start:i])
+			start, size = i, 0
+		}
+		size += n
+	}
+	if start < len(lines) {
+		chunks = append(chunks, lines[start:])
+	}
+	return chunks
 }
 
 // insertEntry queues lines for table. The entry's token is the
@@ -545,29 +567,32 @@ func (e Entry) Body() ([]byte, error) {
 }
 
 // Due returns entries of the selected destination that are ready for
-// delivery, oldest first, up to maxRows rows in total. Entries queued for
-// other destinations are never returned.
-func (s *Store) Due(ctx context.Context, now time.Time, maxRows int) ([]Entry, error) {
+// delivery, oldest first, up to maxRows rows and, when maxBytes > 0, maxBytes
+// uncompressed bytes in total. The first entry is returned even if it is larger.
+// Entries queued for other destinations are never returned.
+func (s *Store) Due(ctx context.Context, now time.Time, maxRows, maxBytes int) ([]Entry, error) {
 	if s.dest == 0 {
 		return nil, ErrNoDestination
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id, dest_table, token, row_count, attempts, body FROM queue
+	rows, err := s.db.QueryContext(ctx, `SELECT id, dest_table, token, row_count, raw_bytes, attempts, body FROM queue
 		WHERE destination_id = ? AND next_attempt_at <= ? ORDER BY id LIMIT 200`, s.dest, now.UnixMilli())
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []Entry
-	total := 0
+	total, size := 0, 0
 	for rows.Next() {
 		var e Entry
-		if err := rows.Scan(&e.ID, &e.Table, &e.Token, &e.Rows, &e.Attempts, &e.body); err != nil {
+		var raw int
+		if err := rows.Scan(&e.ID, &e.Table, &e.Token, &e.Rows, &raw, &e.Attempts, &e.body); err != nil {
 			return nil, err
 		}
-		if len(out) > 0 && total+e.Rows > maxRows {
+		if len(out) > 0 && (total+e.Rows > maxRows || (maxBytes > 0 && size+raw > maxBytes)) {
 			break
 		}
 		total += e.Rows
+		size += raw
 		out = append(out, e)
 	}
 	return out, rows.Err()

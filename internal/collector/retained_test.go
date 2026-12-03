@@ -117,7 +117,7 @@ func TestRetainedRowsAreRetriedOnlyAtTheirOwnDatabase(t *testing.T) {
 	// The original database is back, but delivery breaks off part-way.
 	h.setServerID("id-A")
 	h.store.SelectDestination(old.ID)
-	due, err := h.store.Due(ctx, time.Now().Add(time.Hour), 1000)
+	due, err := h.store.Due(ctx, time.Now().Add(time.Hour), 1000, 0)
 	h.store.SelectDestination(repl.ID)
 	if err != nil || len(due) < 2 || due[0].Table == due[len(due)-1].Table {
 		t.Fatalf("the fixture must keep rows of several tables: %d entries %v", len(due), err)

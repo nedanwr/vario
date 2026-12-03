@@ -55,6 +55,7 @@ type fakeSink struct {
 type fakeInsert struct {
 	table, token string
 	deduped      bool
+	bytes, rows  int // uncompressed size and rows; 0 when deduped
 }
 
 func newSink() *fakeSink {
@@ -183,6 +184,8 @@ func (s *fakeSink) Insert(_ context.Context, table string, body []byte, token st
 		return err
 	}
 	data, _ := io.ReadAll(zr)
+	s.inserts[len(s.inserts)-1].bytes = len(data)
+	s.inserts[len(s.inserts)-1].rows = bytes.Count(data, []byte("\n"))
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(nil, 1<<24)
 	for sc.Scan() {

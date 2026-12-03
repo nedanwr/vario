@@ -47,6 +47,7 @@ type Options struct {
 	BatchSize         int
 	FlushInterval     time.Duration
 	MaxInsertRows     int
+	MaxInsertBytes    int
 	RetryInitial      time.Duration
 	RetryMax          time.Duration
 	PolicyFingerprint string
@@ -294,7 +295,7 @@ func (c *Collector) syncOnce(ctx context.Context, src sources.Source, log *slog.
 
 func (c *Collector) commitOpts(force bool) spool.CommitOptions {
 	return spool.CommitOptions{PolicyFingerprint: c.opts.PolicyFingerprint, Force: force, MaxRowsPerEntry: c.opts.MaxInsertRows,
-		VerifiedDestination: c.verified.Load()}
+		MaxBytesPerEntry: c.opts.MaxInsertBytes, VerifiedDestination: c.verified.Load()}
 }
 
 type SnapshotResult struct {

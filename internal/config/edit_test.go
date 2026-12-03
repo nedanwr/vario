@@ -251,7 +251,7 @@ func TestKeysRoundTrip(t *testing.T) {
 		"privacy.max_field_bytes": "100",
 		"clickhouse.url":          "https://h:8443", "clickhouse.database": "db1", "clickhouse.create_database": "true",
 		"clickhouse.username": "u", "clickhouse.password_file": abs("/etc/pw"), "clickhouse.timeout": "3s",
-		"clickhouse.flush_interval": "1s", "clickhouse.max_insert_rows": "9", "clickhouse.retry_initial_backoff": "1s",
+		"clickhouse.flush_interval": "1s", "clickhouse.max_insert_rows": "9", "clickhouse.max_insert_mb": "3", "clickhouse.retry_initial_backoff": "1s",
 		"clickhouse.retry_max_backoff": "1m0s", "clickhouse.ca_file": abs("/etc/ca.pem"), "clickhouse.tls_insecure_skip_verify": "true",
 		"clickhouse.allow_insecure_http": "true", "spool.max_size_mb": "64",
 		"sources.t3code.enabled": "true", "sources.t3code.path": abs("/x/statev2.sqlite"),

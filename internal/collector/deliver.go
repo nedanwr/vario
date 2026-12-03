@@ -96,7 +96,7 @@ func (c *Collector) deliverRound(ctx context.Context, now time.Time) (int, error
 			_ = c.store.SetKV(ctx, "delivery.last_error", "")
 		}
 	}
-	entries, err := c.store.Due(ctx, now, c.opts.MaxInsertRows)
+	entries, err := c.store.Due(ctx, now, c.opts.MaxInsertRows, c.opts.MaxInsertBytes)
 	if err != nil || len(entries) == 0 {
 		return 0, err
 	}
@@ -403,7 +403,7 @@ func (c *Collector) drainRetained(ctx context.Context, d spool.Destination, res 
 			}
 			checked = time.Now()
 		}
-		entries, err := c.store.Due(ctx, time.Now().Add(365*24*time.Hour), c.opts.MaxInsertRows)
+		entries, err := c.store.Due(ctx, time.Now().Add(365*24*time.Hour), c.opts.MaxInsertRows, c.opts.MaxInsertBytes)
 		if err != nil || len(entries) == 0 {
 			return err
 		}

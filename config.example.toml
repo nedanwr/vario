@@ -63,6 +63,9 @@ timeout = "30s"
 # Minimum interval between delivery rounds; small updates are batched.
 flush_interval = "10s"
 max_insert_rows = 5000
+# Largest insert, uncompressed, in MB. Lower it if inserts time out on a slow
+# link; a single larger row is still sent on its own.
+max_insert_mb = 8
 retry_initial_backoff = "2s"
 retry_max_backoff = "5m"
 # Custom CA bundle for private certificate authorities.

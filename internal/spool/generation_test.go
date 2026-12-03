@@ -17,7 +17,7 @@ import (
 func queuedVersions(t *testing.T, s *Store) map[string]uint64 {
 	t.Helper()
 	out := map[string]uint64{}
-	entries, err := s.Due(ctx, time.Now().Add(time.Hour), 1<<20)
+	entries, err := s.Due(ctx, time.Now().Add(time.Hour), 1<<20, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

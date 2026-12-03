@@ -106,6 +106,7 @@ type ClickHouseConfig struct {
 	Timeout               Duration `toml:"timeout"`
 	FlushInterval         Duration `toml:"flush_interval"`
 	MaxInsertRows         int      `toml:"max_insert_rows"`
+	MaxInsertMB           int      `toml:"max_insert_mb"`
 	RetryInitialBackoff   Duration `toml:"retry_initial_backoff"`
 	RetryMaxBackoff       Duration `toml:"retry_max_backoff"`
 	CAFile                string   `toml:"ca_file"`
@@ -143,6 +144,7 @@ func Default() *Config {
 			Timeout:             Duration{30 * time.Second},
 			FlushInterval:       Duration{10 * time.Second},
 			MaxInsertRows:       5000,
+			MaxInsertMB:         8,
 			RetryInitialBackoff: Duration{2 * time.Second},
 			RetryMaxBackoff:     Duration{5 * time.Minute},
 		},
@@ -331,6 +333,9 @@ func (c ClickHouseConfig) validate() error {
 	}
 	if c.MaxInsertRows < 1 {
 		add("clickhouse.max_insert_rows must be positive")
+	}
+	if c.MaxInsertMB < 1 {
+		add("clickhouse.max_insert_mb must be positive")
 	}
 	if c.RetryInitialBackoff.Duration <= 0 || c.RetryMaxBackoff.Duration < c.RetryInitialBackoff.Duration {
 		add("clickhouse retry backoff must be positive and retry_max_backoff >= retry_initial_backoff")
@@ -643,6 +648,7 @@ password_file = {{q .ClickHouse.PasswordFile}}
 timeout = {{q .ClickHouse.Timeout.String}}
 flush_interval = {{q .ClickHouse.FlushInterval.String}}
 max_insert_rows = {{.ClickHouse.MaxInsertRows}}
+max_insert_mb = {{.ClickHouse.MaxInsertMB}}
 retry_initial_backoff = {{q .ClickHouse.RetryInitialBackoff.String}}
 retry_max_backoff = {{q .ClickHouse.RetryMaxBackoff.String}}
 {{- if .ClickHouse.CAFile}}

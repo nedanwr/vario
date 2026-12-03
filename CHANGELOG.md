@@ -2,6 +2,12 @@
 
 Notable changes to Vario are listed here. Versions follow [Semantic Versioning](https://semver.org); before 1.0, and especially between beta releases, minor versions and prereleases may contain incompatible changes, which are always called out in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- **Large backlogs no longer stall on a slow link.** Inserts were limited only by row count (`clickhouse.max_insert_rows`), so a backlog of large rows, such as the raw events of a Codex or Claude Code history, could be sent as one insert of tens of MiB that never finished within `clickhouse.timeout` and was retried indefinitely. Inserts are now also limited to 8 MB uncompressed by the new setting `clickhouse.max_insert_mb`; a single larger row is still sent on its own. Rows queued before upgrading are grouped under the new limit too. Nothing is lost or counted twice: a retry after a timed-out insert may store rows a second time, which the `*_latest` views count once, as before.
+
 ## [0.1.0-beta.4]
 
 Adds Codex as a third source. No schema migration or configuration change is needed: an existing installation keeps collecting as before, and Codex is collected only once you enable it (`vario sources add codex`; `vario doctor` mentions it when Codex is installed).

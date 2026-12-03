@@ -91,7 +91,7 @@ func TestIntegrationCodexAlongsideT3Code(t *testing.T) {
 	cxsrc := codex.New(cf.Home, pol, 3)
 
 	sink := &ambiguousSink{Client: ch}
-	c := New(store, sink, []sources.Source{t3src, cxsrc}, Options{BatchSize: 3, MaxInsertRows: 4, RetryInitial: time.Millisecond,
+	c := New(store, sink, []sources.Source{t3src, cxsrc}, Options{BatchSize: 3, MaxInsertRows: 4, MaxInsertBytes: 2 << 10, RetryInitial: time.Millisecond,
 		RetryMax: time.Millisecond, PolicyFingerprint: pol.Fingerprint(), Endpoint: cfg.Endpoint(), Database: cfg.Database},
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if _, err := c.Prepare(ctx, true); err != nil {

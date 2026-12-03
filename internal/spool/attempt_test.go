@@ -14,7 +14,7 @@ import (
 
 func due(t *testing.T, s *Store) []Entry {
 	t.Helper()
-	es, err := s.Due(ctx, time.Now().Add(time.Hour), 1<<30)
+	es, err := s.Due(ctx, time.Now().Add(time.Hour), 1<<30, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

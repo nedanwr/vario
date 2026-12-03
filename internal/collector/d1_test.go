@@ -274,7 +274,7 @@ func TestD1AmbiguousInsertThenPartitionRestore(t *testing.T) {
 // recorded). The restarted collector must not reuse their tokens.
 func TestD1CrashAfterInsertBeforeCheckpoint(t *testing.T) {
 	e := newD1Env(t)
-	entries, err := e.store.Due(ctx, time.Now(), 1<<30)
+	entries, err := e.store.Due(ctx, time.Now(), 1<<30, 0)
 	if err != nil || len(entries) == 0 {
 		t.Fatalf("due: %d %v", len(entries), err)
 	}
@@ -302,7 +302,7 @@ func TestD1CrashAfterCheckpointBeforeAck(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			e := newD1Env(t)
-			entries, err := e.store.Due(ctx, time.Now(), 1<<30)
+			entries, err := e.store.Due(ctx, time.Now(), 1<<30, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
