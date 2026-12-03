@@ -238,6 +238,13 @@ func (s *fakeSink) count(table string) int {
 	return len(s.rows[table])
 }
 
+// insertCount returns the number of inserts delivered so far.
+func (s *fakeSink) insertCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.inserts)
+}
+
 // latest returns the highest-version row per key, like ReplacingMergeTree FINAL.
 func (s *fakeSink) latest(table, key string) map[string]map[string]any {
 	s.mu.Lock()

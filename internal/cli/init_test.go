@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -10,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/nedanwr/vario/internal/config"
+	"github.com/nedanwr/vario/internal/service"
 	"github.com/nedanwr/vario/internal/sources/t3code/t3codetest"
 	"github.com/nedanwr/vario/internal/storage/clickhouse"
 )
@@ -46,22 +48,21 @@ func TestInitManualFresh(t *testing.T) {
 	fix := t3codetest.New(t)
 	r := vario(t, answers(
 		unreachable, // endpoint
-		"2",         // manually managed setup
+		"3",         // manually managed setup
 		"analytics", // database
 		"collector", // operational user
 		"pa ss",     // password
 		"n",         // do not verify the connection
 		"2",         // messages mode
 		"yes",       // confirm sensitive content
-		"",          // enable T3 Code (detected)
-		"",          // keep detected path
+		"",          // collect from the detected sources
 		"",          // save
 	), "init", "--t3code-path", fix.Path)
 	if r.code != 0 {
 		t.Fatalf("interactive init: %+v", r)
 	}
-	for _, want := range []string{"sends no telemetry", "❯ 1) Guided setup", "Manually managed", "[x] T3 Code — detected", "Summary",
-		"manually managed (no administrative credentials)", "✓ Configuration saved", "vario migrate", "vario backfill --source t3code", "vario service install"} {
+	for _, want := range []string{"usage from your AI coding tools", "❯ 1) Quick setup", "Manual — use an existing database", "✓ T3 Code  ", "Summary",
+		"manually managed (no administrative credentials)", "✓ Configuration saved", "vario migrate", "imports existing history"} {
 		if !strings.Contains(r.stdout, want) {
 			t.Errorf("output missing %q", want)
 		}
@@ -94,7 +95,7 @@ func TestInitManualFresh(t *testing.T) {
 
 func TestInitSensitiveModeNotConfirmed(t *testing.T) {
 	cfgPath, _ := isolate(t)
-	r := vario(t, answers(unreachable, "2", "vario", "default", "", "n", "3", "no", "", ""), "init")
+	r := vario(t, answers(unreachable, "3", "vario", "default", "", "n", "3", "no", "", ""), "init")
 	if r.code != 0 {
 		t.Fatalf("init: %+v", r)
 	}
@@ -110,7 +111,7 @@ func TestInitSensitiveModeNotConfirmed(t *testing.T) {
 func TestInitInterruptedSavesNothing(t *testing.T) {
 	cfgPath, _ := isolate(t)
 	// Input ends in the middle of the wizard.
-	r := vario(t, answers(unreachable, "2"), "init")
+	r := vario(t, answers(unreachable, "3"), "init")
 	if r.code == 0 || !strings.Contains(r.stderr, "nothing was saved") {
 		t.Fatalf("interrupted init: %+v", r)
 	}
@@ -126,7 +127,7 @@ func TestInitInterruptedSavesNothing(t *testing.T) {
 		t.Fatalf("interrupted reinit must leave the file untouched: %+v", r)
 	}
 	// Quitting at the summary saves nothing either.
-	r = vario(t, answers("1", "https://changed.example.com", "2", "", "", "", "n", "", "", "", "5"), "init")
+	r = vario(t, answers("1", "https://changed.example.com", "3", "", "", "", "n", "", "", "5"), "init")
 	if r.code != 0 || !strings.Contains(r.stdout, "Nothing was saved") || readFile(t, cfgPath) != before {
 		t.Fatalf("quit at summary: %+v", r)
 	}
@@ -145,7 +146,7 @@ func TestReinitPreservesSettings(t *testing.T) {
 	pwBefore := readFile(t, filepath.Join(filepath.Dir(cfgPath), "clickhouse-password"))
 
 	// Review without changing anything: the file stays byte-identical.
-	keep := answers("1", "", "2", "", "", "", "n", "", "", "", "")
+	keep := answers("1", "", "3", "", "", "", "n", "", "", "", "")
 	r := vario(t, keep, "init")
 	if r.code != 0 || !strings.Contains(r.stdout, "already configured") || !strings.Contains(r.stdout, "No configuration changes") {
 		t.Fatalf("reinit keep: %+v", r)
@@ -155,7 +156,7 @@ func TestReinitPreservesSettings(t *testing.T) {
 	}
 
 	// Change only the database: one line changes, everything else is preserved.
-	r = vario(t, answers("1", "", "2", "telemetry", "", "", "n", "", "", "", ""), "init")
+	r = vario(t, answers("1", "", "3", "telemetry", "", "", "n", "", "", "", ""), "init")
 	if r.code != 0 {
 		t.Fatalf("reinit change: %+v", r)
 	}
@@ -205,7 +206,7 @@ func TestReinitNonInteractive(t *testing.T) {
 	}
 	// Starting over interactively offers the stored password instead of hiding it.
 	vario(t, "pw\n", "config", "set-password", "--stdin")
-	r = vario(t, answers("3", unreachable, "2", "", "", "1", "n", "", "", ""), "init")
+	r = vario(t, answers("3", unreachable, "3", "", "", "1", "n", "", "", ""), "init")
 	if r.code != 0 || !strings.Contains(r.stdout, "A ClickHouse password is already stored") || !strings.Contains(r.stdout, "(unchanged)") {
 		t.Fatalf("start over with a stored password: %+v", r)
 	}
@@ -233,7 +234,7 @@ func TestInitManualValidationFailures(t *testing.T) {
 	cfgPath, _ := isolate(t)
 
 	// Offline: check again, then save without verification. Entered values are kept.
-	r := vario(t, answers(unreachable, "2", "mydb", "bob", "", "y", "1", "5", "", "", ""), "init")
+	r := vario(t, answers(unreachable, "3", "mydb", "bob", "", "y", "1", "5", "", "", ""), "init")
 	if r.code != 0 {
 		t.Fatalf("offline init: %+v", r)
 	}
@@ -253,7 +254,7 @@ func TestInitManualValidationFailures(t *testing.T) {
 	before := len(ch.changes())
 	r = vario(t, answers(
 		"1",                       // review the existing configuration
-		url, "2", "", "", "wrong", // endpoint, manual, database, user, password
+		url, "3", "", "", "wrong", // endpoint, manual, database, user, password
 		"y", "3", // verify: authentication fails; change the settings
 		"", "", "2", "right", // keep database and user, enter a different password
 		"y",        // verify again: succeeds
@@ -262,7 +263,7 @@ func TestInitManualValidationFailures(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("auth init: %+v", r)
 	}
-	if !strings.Contains(r.stdout, "authentication failure") || !strings.Contains(r.stdout, "✓ authenticated as bob") || !strings.Contains(r.stdout, "inserts accepted") {
+	if !strings.Contains(r.stdout, "authentication failure") || !strings.Contains(r.stdout, "✓ connected as bob") {
 		t.Fatalf("expected an authentication failure, then success: %s", r.stdout)
 	}
 	if !strings.Contains(r.stdout, "verified as bob (ClickHouse 25.8.0.1)") {
@@ -277,7 +278,7 @@ func TestInitManualValidationFailures(t *testing.T) {
 func TestInitManualMissingDatabaseShowsSQL(t *testing.T) {
 	isolate(t)
 	ch, url := newFakeCH(t, "", "other_db")
-	r := vario(t, answers(url, "2", "vario", "collector", "", "y", "2", "5", "", "", ""), "init")
+	r := vario(t, answers(url, "3", "vario", "collector", "", "y", "2", "5", "", "", ""), "init")
 	if r.code != 0 {
 		t.Fatalf("init: %+v", r)
 	}
@@ -307,28 +308,29 @@ func TestInitGuidedCreatesDatabaseAndUser(t *testing.T) {
 	fix := t3codetest.New(t)
 	ch, url := guidedFake(t, "analytics")
 	r := vario(t, answers(
-		url,        // endpoint
-		"",         // guided setup (default)
-		"",         // administrative user: default
-		"adminpw",  // administrative password
-		"2",        // create a new database
-		"",         // name: vario
-		"",         // create a dedicated user (default)
-		"",         // name: vario
-		"",         // password: generate
-		"",         // do not show it
-		"",         // create the schema now (default yes)
-		"",         // apply the plan
-		"", "", "", // mode, enable T3 Code, path
+		url,       // endpoint
+		"2",       // custom guided setup
+		"",        // administrative user: default
+		"adminpw", // administrative password
+		"2",       // create a new database
+		"",        // name: vario
+		"",        // create a dedicated user (default)
+		"",        // name: vario
+		"",        // password: generate
+		"",        // do not show it
+		"",        // create the schema now (default yes)
+		"",        // apply the plan
+		"", "",    // mode, sources
 		"", // save
 	), "init", "--t3code-path", fix.Path)
 	if r.code != 0 {
 		t.Fatalf("guided init: %+v", r)
 	}
 	for _, want := range []string{"Administrative credentials are used only for this command and are never saved", "✓ authenticated as default",
-		"will be created after you review all changes", "Planned changes in ClickHouse", "  Database\n", "  Vario schema\n", "  User\n", "  Privileges\n",
-		"Nothing has been changed yet", "✓ create database vario", "✓ create user vario", "Verifying the operational login as vario",
-		"inserts accepted", "created by this setup", "dedicated user created by this setup", "generated, saved to", "(credentials not saved)",
+		"will be created after you review all changes", "Planned changes in ClickHouse", "  • create database vario\n",
+		"  • create 10 tables and 10 views (Vario schema version 3)\n", "  • create user vario", "  • grant vario access to 20 objects on Vario's tables and views only\n",
+		"Nothing has been changed yet", "  ✓ applied 44 changes\n", "Verifying the operational login as vario",
+		"✓ connected as vario (ClickHouse 25.8.0.1); ready to collect into vario", "created by this setup", "dedicated user created by this setup", "generated, saved to", "(credentials not saved)",
 		"✓ Administrative credentials were used only during setup and were not saved"} {
 		if !strings.Contains(r.stdout, want) {
 			t.Errorf("output missing %q", want)
@@ -383,8 +385,8 @@ func TestInitGuidedCreatesDatabaseAndUser(t *testing.T) {
 		"", "adminpw", // administrative credentials
 		"1", "", // existing database, the configured one (default)
 		"", "", // existing user (default for a configured user), the configured one (default)
-		"",         // keep the stored password
-		"", "", "", // mode, enable T3 Code, path
+		"",     // keep the stored password
+		"", "", // mode, sources
 		"", // save
 	), "init")
 	if r.code != 0 {
@@ -406,7 +408,7 @@ func TestInitGuidedCreatesDatabaseAndUser(t *testing.T) {
 func TestInitGuidedShowsGeneratedPasswordOnce(t *testing.T) {
 	cfgPath, _ := isolate(t)
 	_, url := guidedFake(t)
-	r := vario(t, answers(url, "", "", "adminpw", "2", "", "", "", "", "y", "", "", "", "", ""), "init")
+	r := vario(t, answers(url, "2", "", "adminpw", "2", "", "", "", "", "y", "", "", "", "", ""), "init")
 	if r.code != 0 {
 		t.Fatalf("guided init: %+v", r)
 	}
@@ -423,7 +425,7 @@ func TestInitGuidedExistingUserWithMissingGrants(t *testing.T) {
 	ch.addUser("collector", "cpw", "local_directory", false)
 	ch.addUser("xmluser", "xpw", "users_xml", false)
 	r := vario(t, answers(
-		url, "", "", "adminpw", // endpoint, guided, administrative credentials
+		url, "2", "", "adminpw", // endpoint, guided, administrative credentials
 		"1", "2", // existing database: metrics
 		"2", "1", // existing user: collector
 		"2",        // show the required SQL
@@ -440,7 +442,7 @@ func TestInitGuidedExistingUserWithMissingGrants(t *testing.T) {
 	for _, want := range []string{"Databases visible to default", "Users visible to default", "xmluser  (defined in the server configuration files",
 		"default  (defined in the server configuration files; privileges cannot be changed with SQL)  (the administrative account; not recommended)",
 		"✗ collector is missing privileges", "Statements an administrator can run", "GRANT SELECT, INSERT ON `metrics`.`sources` TO `collector`",
-		"Authorize Vario to grant", "✓ grant SELECT, INSERT on metrics.sources to collector", "inserts accepted", "existing user"} {
+		"Authorize Vario to grant", "GRANT SELECT, INSERT ON `metrics`.`sources` TO `collector`", "✓ applied", "✓ connected as collector", "existing user"} {
 		if !strings.Contains(r.stdout, want) {
 			t.Errorf("output missing %q", want)
 		}
@@ -471,7 +473,7 @@ func TestInitGuidedReadOnlyUserAndCancel(t *testing.T) {
 	ch, url := guidedFake(t, "metrics")
 	ch.addUser("xmluser", "xpw", "users_xml", false)
 	r := vario(t, answers(
-		url, "", "", "adminpw",
+		url, "2", "", "adminpw",
 		"1", "1", // existing database: metrics
 		"2", "2", // existing user: xmluser (users are sorted: default, xmluser)
 		"3",   // continue without changing privileges (no "authorize" option)
@@ -500,7 +502,7 @@ func TestInitGuidedAdminFailureFallsBackToManual(t *testing.T) {
 	cfgPath, _ := isolate(t)
 	ch, url := guidedFake(t, "vario")
 	r := vario(t, answers(
-		url, "", "", "wrong", // guided; the administrative login fails
+		url, "2", "", "wrong", // guided; the administrative login fails
 		"4",                   // continue without administrative access
 		"", "collector", "pw", // manual: database, user, password
 		"n", "", "", "", // do not verify; mode; T3 Code; save
@@ -525,8 +527,138 @@ func TestInitGuidedSelectingAdminAccountWarns(t *testing.T) {
 	isolate(t)
 	_, url := guidedFake(t, "vario")
 	// Choose the administrative account itself as the operational user, then decline.
-	r := vario(t, answers(url, "", "", "adminpw", "1", "1", "2", "1", "n", "3"), "init")
+	r := vario(t, answers(url, "2", "", "adminpw", "1", "1", "2", "1", "n", "3"), "init")
 	if !strings.Contains(r.stdout, "is the administrative account you signed in with") {
 		t.Fatalf("output: %s", r.stdout)
 	}
+}
+
+func TestInitQuickSetup(t *testing.T) {
+	cfgPath, _ := isolate(t)
+	fix := t3codetest.New(t)
+	ch, url := guidedFake(t)
+	r := vario(t, answers(
+		url,       // endpoint
+		"",        // quick setup (default)
+		"",        // administrative user: default
+		"adminpw", // administrative password
+		"",        // apply the plan
+		"", "",    // mode, sources
+		"", // save
+	), "init", "--t3code-path", fix.Path)
+	if r.code != 0 {
+		t.Fatalf("quick init: %+v", r)
+	}
+	for _, want := range []string{"Quick setup: database vario, user vario", "Planned changes in ClickHouse", "• create database vario",
+		"• create user vario", "✓ applied 44 changes", "✓ connected as vario", "generated, saved to", "✓ Configuration saved"} {
+		if !strings.Contains(r.stdout, want) {
+			t.Errorf("output missing %q", want)
+		}
+	}
+	for _, unwanted := range []string{"Use an existing database", "Create a dedicated Vario user", "Show it once now", "Create or update Vario's schema"} {
+		if strings.Contains(r.stdout, unwanted) {
+			t.Errorf("quick setup must not ask %q", unwanted)
+		}
+	}
+	cfg, err := config.Load(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pw, _ := cfg.Password()
+	if cfg.ClickHouse.Database != "vario" || cfg.ClickHouse.Username != "vario" || len(pw) != 32 {
+		t.Fatalf("config: %+v (password length %d)", cfg.ClickHouse, len(pw))
+	}
+	if u := ch.user("vario"); u == nil || u.admin {
+		t.Fatal("quick setup must create a non-administrative user vario")
+	}
+	noSecrets(t, r, pw, "adminpw")
+}
+
+// fakeInstallable makes the background service installable: a fake service
+// manager and an installed (not `go run`) executable.
+func fakeInstallable(t *testing.T, home string) *fakeService {
+	t.Helper()
+	if runtime.GOOS != "darwin" {
+		t.Skip("the background service is only implemented for macOS")
+	}
+	svc := &fakeService{}
+	useFakeService(t, svc)
+	exe := filepath.Join(home, "bin", "vario")
+	os.MkdirAll(filepath.Dir(exe), 0o755)
+	os.WriteFile(exe, nil, 0o755)
+	prev := executable
+	executable = func() (string, error) { return exe, nil }
+	t.Cleanup(func() { executable = prev })
+	return svc
+}
+
+func TestInitOffersBackgroundService(t *testing.T) {
+	for _, tc := range []struct {
+		answer  string
+		install bool
+	}{{"", true}, {"2", false}} {
+		t.Run(fmt.Sprint(tc.install), func(t *testing.T) {
+			cfgPath, _ := isolate(t)
+			svc := fakeInstallable(t, os.Getenv("HOME"))
+			fix := t3codetest.New(t)
+			_, url := guidedFake(t)
+			r := vario(t, answers(url, "", "", "adminpw", "", "", "", "", tc.answer), "init", "--t3code-path", fix.Path)
+			if r.code != 0 {
+				t.Fatalf("init: %+v", r)
+			}
+			if !strings.Contains(r.stdout, "Start collecting now?") || svc.installed != tc.install {
+				t.Fatalf("installed = %v, want %v:\n%s", svc.installed, tc.install, r.stdout)
+			}
+			if tc.install {
+				for _, want := range []string{"Installed /fake/", "vario status"} {
+					if !strings.Contains(r.stdout, want) {
+						t.Errorf("output missing %q", want)
+					}
+				}
+				if strings.Contains(r.stdout, "vario run ") || strings.Contains(r.stdout, "vario service install") {
+					t.Errorf("next steps must not suggest running the collector again:\n%s", r.stdout)
+				}
+				if got := service.ConfigPath(svc.args); got != cfgPath {
+					t.Errorf("service configuration = %s, want %s", got, cfgPath)
+				}
+			} else if !strings.Contains(r.stdout, "vario service install") {
+				t.Errorf("output missing the install hint:\n%s", r.stdout)
+			}
+		})
+	}
+}
+
+func TestInitNoServiceOfferWithoutSources(t *testing.T) {
+	isolate(t)
+	svc := fakeInstallable(t, os.Getenv("HOME"))
+	_, url := guidedFake(t)
+	r := vario(t, answers(url, "", "", "adminpw", "", "", "", ""), "init")
+	if r.code != 0 || strings.Contains(r.stdout, "Start collecting now?") || svc.installed {
+		t.Fatalf("init without sources must not offer the service: %+v", r)
+	}
+}
+
+func TestInitQuickSetupExistingUser(t *testing.T) {
+	cfgPath, _ := isolate(t)
+	ch, url := guidedFake(t, "vario")
+	ch.addUser("vario", "vpw", "local_directory", false)
+	r := vario(t, answers(
+		url, "", "", "adminpw", // endpoint, quick setup, administrative credentials
+		"1",    // authorize Vario to grant the missing privileges
+		"vpw",  // the existing user's password
+		"",     // apply
+		"", "", // mode, T3 Code not detected: do not enable
+		"", // save
+	), "init")
+	if r.code != 0 {
+		t.Fatalf("quick init: %+v", r)
+	}
+	if !strings.Contains(r.stdout, "User vario already exists") || strings.Contains(r.stdout, "CREATE USER") || strings.Contains(r.stdout, "• create database") {
+		t.Fatalf("an existing database and user must be reused:\n%s", r.stdout)
+	}
+	cfg, _ := config.Load(cfgPath)
+	if pw, _ := cfg.Password(); pw != "vpw" || cfg.ClickHouse.Username != "vario" {
+		t.Fatalf("config: %+v", cfg.ClickHouse)
+	}
+	noSecrets(t, r, "vpw", "adminpw")
 }

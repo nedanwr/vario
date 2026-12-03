@@ -96,6 +96,8 @@ func (w *wizard) resumeOrConnect() error {
 	}
 	w.setup = "resumed"
 	w.dbState, w.userState, w.privState, w.schemaState = "", "dedicated user created by an earlier setup", "", ""
+	// Not skipped in a dry run: the fake server is live, and a user that is
+	// not ready there must be offered guided setup with the saved password.
 	w.printf("Verifying the login as %s at %s:\n", w.resumed.User, w.resumed.Endpoint)
 	rep, err := w.runCheck()
 	if err == nil && rep.Ready() {

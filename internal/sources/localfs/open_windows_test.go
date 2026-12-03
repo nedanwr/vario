@@ -1,6 +1,6 @@
 //go:build windows
 
-package claudecode
+package localfs
 
 import (
 	"io"
@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// While Vario holds a transcript open, Claude Code can still append to,
+// While Vario holds a transcript open, its writer can still append to,
 // rename and delete it.
 func TestOpenSharedAllowsWriteRenameDelete(t *testing.T) {
 	dir := t.TempDir()
@@ -19,7 +19,7 @@ func TestOpenSharedAllowsWriteRenameDelete(t *testing.T) {
 	if err := os.WriteFile(path, []byte("{\"a\":1}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	f, err := openShared(path)
+	f, err := OpenShared(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestOpenSharedAllowsWriteRenameDelete(t *testing.T) {
 	if err := os.Remove(moved); err != nil {
 		t.Fatalf("delete while open: %v", err)
 	}
-	if _, err := openShared(path); !os.IsNotExist(err) {
+	if _, err := OpenShared(path); !os.IsNotExist(err) {
 		t.Fatalf("missing file: %v", err)
 	}
 }
@@ -63,7 +63,7 @@ func TestOpenSharedLongPath(t *testing.T) {
 	if err := os.WriteFile(path, []byte("{\"a\":1}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	f, err := openShared(path)
+	f, err := OpenShared(path)
 	if err != nil {
 		t.Fatalf("open %d-char path: %v", len(path), err)
 	}

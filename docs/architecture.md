@@ -49,6 +49,11 @@ ClickHouse   (schema, users and grants: `vario init` / `vario migrate`, admin)
 - Record versions are a monotonic millisecond clock stored in the cursor; every batch of one read gets a higher version, so later revisions of a tool call or response always win.
 - Details and token mapping: [Claude Code](claude-code.md).
 
+## Codex: incremental rollout reading
+
+- Rollouts are append-only JSONL, like Claude Code's transcripts, and are read the same way (offset, head and tail hashes, parse state, monotonic version clock). Cursor entries are keyed by thread id rather than path, because Codex moves rollouts to `archived_sessions` and compresses them in place (`.jsonl.zst`); offsets count decompressed bytes, so a moved or compressed rollout is verified once and not re-read. Compressed rollouts are decompressed in memory (`github.com/klauspost/compress/zstd`).
+- Rollouts whose originator is T3 Code are skipped entirely: T3 Code's database records their conversations and all of their usage, including subagents'. Details: [Codex](codex.md).
+
 ## Token usage semantics (validated against real T3 Code data)
 
 - `turnTokenUsage` is the provider-reported consumption of a turn. In every observed record `inputTokens >= cachedInputTokens + cacheCreationTokens` and `outputTokens >= reasoningTokens`: cache and reasoning counts are subsets. Vario stores them as reported and never adds them together. It derives `uncached_input_tokens` only when input, cached and cache-creation are all reported and consistent.

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -17,6 +18,7 @@ import (
 
 type initOptions struct {
 	nonInteractive bool
+	dryRun         bool // TEMPORARY, see dryrun.go
 	force          bool
 	update         bool
 	url            string
@@ -30,6 +32,8 @@ type initOptions struct {
 	noT3           bool
 	claudePath     string
 	noClaude       bool
+	codexPath      string
+	noCodex        bool
 	skipCheck      bool
 	dataDir        string
 
@@ -55,11 +59,14 @@ ClickHouse access uses two kinds of credentials:
   operational     a restricted user that the collector, backfill and the
                   background service use; its password is saved
 
-Guided setup signs in with an administrative account, lets you pick an
+Quick setup, the default for a new configuration, signs in with an
+administrative account and creates database vario, a restricted user vario
+with a generated password and the schema, after one review of the changes.
+Custom setup signs in the same way and lets you pick an
 existing database or create one, pick an existing user or create a dedicated
 one (with a generated password if you like), shows every change it would make
-and applies it only after you confirm. Manually managed setup uses an existing
-database and operational user without administrative credentials. Either way,
+and applies it only after you confirm. Manual setup uses an existing
+database and operational user without administrative credentials. In every case,
 the operational login is verified before saving.
 
 The password of a user created by guided setup is kept in
@@ -71,7 +78,9 @@ init offers to finish the setup with it.
 Init is safe to re-run: existing databases, users and schema objects are
 reused, never recreated, and an existing user's privileges are changed only
 with your explicit confirmation. Only the settings you change are rewritten.
-Init never installs or starts the background service.
+At the end, init offers to install and start the background service (macOS),
+when sources are enabled and the login was not found to fail. It never does
+so without asking, and --non-interactive never installs it.
 
 In scripts use --non-interactive (manually managed setup); with an existing
 configuration add --update (apply the given flags, keep everything else) or
@@ -80,11 +89,19 @@ with 'vario migrate'.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			o.flags = cmd.Flags()
+			if o.dryRun {
+				stop, err := a.startDryRun()
+				if err != nil {
+					return err
+				}
+				defer stop()
+			}
 			return a.runInit(cmd.Context(), o)
 		},
 	}
 	f := cmd.Flags()
 	f.BoolVar(&o.nonInteractive, "non-interactive", false, "do not prompt; use flags and defaults")
+	addDryRunFlag(f, &o.dryRun)
 	f.BoolVar(&o.update, "update", false, "with an existing configuration: apply the given flags and keep all other settings")
 	f.BoolVar(&o.force, "force", false, "replace an existing configuration with defaults and the given flags (a backup is kept)")
 	f.StringVar(&o.url, "clickhouse-url", "", "ClickHouse HTTP(S) endpoint, e.g. https://ch.example.com:8443")
@@ -99,6 +116,8 @@ with 'vario migrate'.`,
 	f.BoolVar(&o.noT3, "no-t3code", false, "do not enable the T3 Code source")
 	f.StringVar(&o.claudePath, "claudecode-path", "", "Claude Code's configuration directory (~/.claude) or its projects directory")
 	f.BoolVar(&o.noClaude, "no-claudecode", false, "do not enable the Claude Code source")
+	f.StringVar(&o.codexPath, "codex-path", "", "Codex's home directory (~/.codex)")
+	f.BoolVar(&o.noCodex, "no-codex", false, "do not enable the Codex source")
 	f.BoolVar(&o.skipCheck, "skip-connection-check", false, "do not verify the operational ClickHouse login")
 	f.StringVar(&o.dataDir, "data-dir", "", "directory for the spool and state (default ~/.vario/data)")
 	return cmd
@@ -287,19 +306,7 @@ func (w *wizard) unsavedUsers() []string {
 }
 
 func (w *wizard) welcome() {
-	w.printf(`Welcome to Vario — observe everything AI.
-
-Vario reads AI activity recorded by applications on this computer (T3 Code
-and Claude Code): token usage and, if you choose, conversations and tool
-executions.
-It stores that data in a ClickHouse database you choose, and nowhere else.
-Vario sends no telemetry to its developers. You decide what is collected and
-where it goes, and can change both later with `+"`vario config`"+`.
-
-This setup writes %s. It changes nothing in ClickHouse
-unless you explicitly ask it to.
-
-`, config.DisplayPath(w.path))
+	w.printf("Vario collects usage from your AI coding tools (T3 Code, Claude Code & Codex) into ClickHouse.\n\n")
 }
 
 // loadExisting handles an existing configuration. It returns false when the
@@ -469,12 +476,7 @@ func (w *wizard) stepMode() error {
 		w.cfg.Privacy.Mode, w.cfg.Privacy.AllowSensitiveContent = mode, true
 		return nil
 	}
-	w.printf(`The %q mode copies conversation content to ClickHouse. Prompts, transcripts,
-source code and command or tool output can contain credentials, private files
-and proprietary code. Known secret formats are redacted before data leaves this
-machine, but redaction cannot catch everything. Protect the ClickHouse database
-accordingly.
-`, mode)
+	w.printf("The %q mode copies conversation content (prompts, code, command output) to ClickHouse.\nKnown secrets are redacted, but not everything can be caught, so protect the database.\n", mode)
 	ans, err := w.p.ask("Type 'yes' to collect conversation content", "")
 	if err != nil {
 		return err
@@ -492,12 +494,119 @@ accordingly.
 }
 
 func (w *wizard) stepSources() error {
-	w.printf("Data sources\n\n")
-	if err := w.stepSource(lookupKindMust(config.SourceT3Code), w.o.t3Path, true); err != nil {
+	kinds := []struct {
+		k    sourceKind
+		flag string
+	}{
+		{lookupKindMust(config.SourceT3Code), w.o.t3Path},
+		{lookupKindMust(config.SourceClaudeCode), w.o.claudePath},
+		{lookupKindMust(config.SourceCodex), w.o.codexPath},
+	}
+	// The proposal: configured sources as they are, otherwise what is
+	// detected (or named with a flag).
+	var proposed []config.SourceConfig
+	var names []string
+	w.printf("Sources\n")
+	for _, x := range kinds {
+		path, ok := w.proposeSource(x.k, x.flag)
+		if ok {
+			proposed = append(proposed, config.SourceConfig{Kind: x.k.kind, Enabled: true, Path: path})
+			names = append(names, x.k.name)
+			w.printf("  ✓ %-12s %s\n", x.k.name, config.DisplayPath(path))
+		} else {
+			w.printf("  · %-12s not found\n", x.k.name)
+		}
+	}
+	w.printf("\n")
+	var c int
+	var err error
+	if len(proposed) == 0 {
+		var n int
+		n, err = w.p.choose("No AI tools were found in their default locations.", []string{
+			"Continue without sources (add them later with `vario sources add`)",
+			"Enter the locations myself",
+		}, 0)
+		c = map[int]int{0: 2, 1: 1}[n] // same actions as below
+	} else {
+		c, err = w.p.choose("", []string{
+			"Collect from " + joinNames(names),
+			"Choose sources and locations myself",
+			"No sources for now (add them later with `vario sources add`)",
+		}, 0)
+	}
+	if err != nil {
 		return err
 	}
-	// Claude Code is only offered when it is installed, configured or named.
-	return w.stepSource(lookupKindMust(config.SourceClaudeCode), w.o.claudePath, false)
+	w.printf("\n")
+	switch c {
+	case 0:
+		for _, sc := range proposed {
+			w.cfg.UpsertSource(sc)
+		}
+		// Configured sources not proposed (no longer found) are disabled.
+		for _, x := range kinds {
+			if sc, ok := w.cfg.Source(x.k.kind); ok && !slices.Contains(names, x.k.name) && sc.Enabled {
+				sc.Enabled = false
+				w.cfg.UpsertSource(sc)
+			}
+		}
+		return nil
+	case 2:
+		for _, x := range kinds {
+			if sc, ok := w.cfg.Source(x.k.kind); ok && sc.Enabled {
+				sc.Enabled = false
+				w.cfg.UpsertSource(sc)
+			}
+		}
+		return nil
+	}
+	// Choosing sources explicitly offers every supported source, detected or
+	// not, so that one installed at a custom location can be enabled here.
+	for _, x := range kinds {
+		if err := w.stepSource(x.k, x.flag); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// proposeSource returns the path a source would be enabled at: its
+// configured path when it is configured and enabled, the path named with its
+// flag, or where it was detected.
+func (w *wizard) proposeSource(k sourceKind, flagPath string) (string, bool) {
+	if flagPath != "" {
+		p, err := config.ExpandPath(flagPath)
+		if err == nil {
+			if d := k.detect(w.ctx, []string{p})[0]; d.Compatible {
+				return d.Path, true
+			}
+			return p, true
+		}
+	}
+	if sc, ok := w.cfg.Source(k.kind); ok {
+		if !sc.Enabled {
+			return "", false
+		}
+		if sc.Path != "" {
+			return sc.Path, true
+		}
+	}
+	for _, d := range k.detect(w.ctx, k.defaults()) {
+		if d.Compatible {
+			return d.Path, true
+		}
+	}
+	return "", false
+}
+
+func joinNames(n []string) string {
+	switch len(n) {
+	case 1:
+		return n[0]
+	case 2:
+		return n[0] + " and " + n[1]
+	}
+	return strings.Join(n[:len(n)-1], ", ") + " and " + n[len(n)-1]
 }
 
 func lookupKindMust(kind string) sourceKind {
@@ -508,9 +617,8 @@ func lookupKindMust(kind string) sourceKind {
 	return k
 }
 
-// stepSource offers to enable one source. With always unset, a source that
-// is neither detected nor configured is only listed.
-func (w *wizard) stepSource(k sourceKind, flagPath string, always bool) error {
+// stepSource offers to enable one source, whether or not it is detected.
+func (w *wizard) stepSource(k sourceKind, flagPath string) error {
 	sc, configured := w.cfg.Source(k.kind)
 	candidates := k.defaults()
 	if flagPath != "" {
@@ -533,9 +641,6 @@ func (w *wizard) stepSource(k sourceKind, flagPath string, always bool) error {
 		w.printf("  [x] %s — detected at %s\n\n", k.name, config.DisplayPath(found))
 	} else {
 		w.printf("  [ ] %s — not detected in the default location\n\n", k.name)
-		if !always && !configured && flagPath == "" {
-			return nil
-		}
 	}
 	enableDef := found != ""
 	if configured {
@@ -565,7 +670,7 @@ func (w *wizard) stepSource(k sourceKind, flagPath string, always bool) error {
 		def = sc.Path
 	}
 	label = k.name + " database path"
-	if k.kind == config.SourceClaudeCode {
+	if k.kind == config.SourceClaudeCode || k.kind == config.SourceCodex {
 		label = k.name + " data directory"
 	}
 	for {
@@ -610,7 +715,13 @@ func (w *wizard) runNonInteractive() error {
 		if u == "" {
 			u = "http://localhost:8123"
 		}
+		if dryRunURL != "" && !o.set("clickhouse-url") {
+			u = dryRunURL
+		}
 		if err := config.CheckURL(u); err != nil {
+			return withCode(ExitUsage, fmt.Errorf("--clickhouse-url %v", err))
+		}
+		if err := checkDryRunEndpoint(u); err != nil {
 			return withCode(ExitUsage, fmt.Errorf("--clickhouse-url %v", err))
 		}
 		if config.InsecureRemote(u) && !c.ClickHouse.AllowInsecureHTTP {
@@ -671,7 +782,8 @@ func (w *wizard) runNonInteractive() error {
 		return withCode(ExitUsage, fmt.Errorf("invalid settings:\n  %s", strings.ReplaceAll(err.Error(), "\n", "\n  ")))
 	}
 	w.setup = "manual"
-	if !o.skipCheck {
+	if w.skipDryRunCheck() {
+	} else if !o.skipCheck {
 		fmt.Fprintf(w.out, "Checking ClickHouse at %s as %s...\n", c.ClickHouse.URL, c.ClickHouse.Username)
 		_, _ = w.runCheck()
 	} else {
@@ -686,7 +798,7 @@ func (w *wizard) nonInteractiveSources(fresh bool) error {
 		kind string
 		path string
 		off  bool
-	}{{config.SourceT3Code, o.t3Path, o.noT3}, {config.SourceClaudeCode, o.claudePath, o.noClaude}} {
+	}{{config.SourceT3Code, o.t3Path, o.noT3}, {config.SourceClaudeCode, o.claudePath, o.noClaude}, {config.SourceCodex, o.codexPath, o.noCodex}} {
 		k := lookupKindMust(x.kind)
 		switch {
 		case x.off:

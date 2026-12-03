@@ -18,6 +18,7 @@ import (
 	"github.com/nedanwr/vario/internal/privacy"
 	"github.com/nedanwr/vario/internal/service"
 	"github.com/nedanwr/vario/internal/sources/claudecode"
+	"github.com/nedanwr/vario/internal/sources/codex"
 	"github.com/nedanwr/vario/internal/spool"
 	"github.com/nedanwr/vario/internal/storage/clickhouse"
 )
@@ -122,8 +123,11 @@ administrative credentials and confirmation.`,
 					continue
 				}
 				c.ok("%s: %s (%s, read-only access verified)", sc.Kind, d.Path, d.Detail)
-				if sc.Kind == config.SourceClaudeCode {
+				switch sc.Kind {
+				case config.SourceClaudeCode:
 					checkClaudeCode(ctx, c, cfg, d.Path)
+				case config.SourceCodex:
+					checkCodex(ctx, c, cfg, d.Path)
 				}
 				a.checkSourceError(ctx, c, cfg, sc)
 			}
@@ -227,6 +231,47 @@ func checkClaudeCode(ctx context.Context, c *checker, cfg *config.Config, root s
 		} else {
 			c.warn("claudecode: %d session(s) were run by T3 Code; they are collected from T3 Code, which is not enabled, so only their subagents' usage is collected", rep.T3Sessions)
 			c.hint("Run `vario sources add t3code` to collect them (see docs/claude-code.md).")
+		}
+	}
+}
+
+// checkCodex reads every rollout once (read-only) and reports files it
+// cannot read and lines it cannot parse. No rollout content is printed.
+func checkCodex(ctx context.Context, c *checker, cfg *config.Config, root string) {
+	rep, err := codex.Inspect(ctx, root)
+	if err != nil {
+		c.fail("codex: cannot list rollouts: %v", err)
+		return
+	}
+	for i, u := range rep.Unreadable {
+		if i == 5 {
+			c.hint(fmt.Sprintf("... and %d more", len(rep.Unreadable)-5))
+			break
+		}
+		c.fail("codex: cannot read %s", u)
+	}
+	if rep.Bad > 0 {
+		c.warn("codex: %d line(s) in %d rollout(s) are not valid JSON and are skipped (for example %s)", rep.Bad, len(rep.BadFiles), rep.BadFiles[0])
+	}
+	if rep.Lines > 0 && rep.Recognized == 0 {
+		c.warn("codex: %d rollout line(s) but none in a known format; this Codex version may write a format Vario does not understand", rep.Lines)
+	}
+	versions := "unknown"
+	if n := len(rep.Versions); n > 0 {
+		versions = rep.Versions[0]
+		if n > 1 {
+			versions += " … " + rep.Versions[n-1]
+		}
+	}
+	c.ok("codex: %d rollout(s) (%d compressed), %d line(s) checked (Codex %s)", rep.Files, rep.Compressed, rep.Lines, versions)
+	if t3 := rep.T3Threads + rep.T3Subagents; t3 > 0 {
+		// These threads are attributed to T3 Code whether or not it is
+		// collected, so that no work is counted by both sources.
+		if sc, ok := cfg.Source(config.SourceT3Code); ok && sc.Enabled {
+			c.info("codex: %d thread(s) run by T3 Code (and %d of their subagents) are collected from T3 Code", rep.T3Threads, rep.T3Subagents)
+		} else {
+			c.warn("codex: %d thread(s) were run by T3 Code (and %d of their subagents); they are collected from T3 Code, which is not enabled, so they are not collected", rep.T3Threads, rep.T3Subagents)
+			c.hint("Run `vario sources add t3code` to collect them (see docs/codex.md).")
 		}
 	}
 }

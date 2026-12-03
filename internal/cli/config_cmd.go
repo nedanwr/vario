@@ -106,10 +106,10 @@ password is never shown.`,
 				if !strings.HasPrefix(sec, "sources.") && !cfg.IsSet(k.Name) {
 					line += "  # default"
 				}
-				fmt.Fprintln(w, line)
 				if k.Deprecated {
 					line += "  # deprecated, ignored"
 				}
+				fmt.Fprintln(w, line)
 				if k.Name == "clickhouse.username" {
 					fmt.Fprintf(w, "# password: %s\n", passwordStatus(cfg))
 					fmt.Fprintln(w, "# administrative credentials: never stored (asked for by `vario init` and `vario migrate`)")
@@ -165,6 +165,7 @@ file's comments. Examples:
   vario config set clickhouse.database vario
   vario config set sources.t3code.path ~/.t3/userdata/statev2.sqlite
   vario config set sources.claudecode.enabled true
+  vario config set sources.codex.path ~/.codex
 
 The password cannot be set here (shell arguments end up in history and
 process lists); use 'vario config set-password'.

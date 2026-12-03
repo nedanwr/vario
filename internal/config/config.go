@@ -30,10 +30,11 @@ const (
 const (
 	SourceT3Code     = "t3code"
 	SourceClaudeCode = "claudecode"
+	SourceCodex      = "codex"
 )
 
 // SourceKinds lists the supported source kinds.
-var SourceKinds = []string{SourceT3Code, SourceClaudeCode}
+var SourceKinds = []string{SourceT3Code, SourceClaudeCode, SourceCodex}
 
 // SupportedSource reports whether kind is a supported source kind.
 func SupportedSource(kind string) bool {

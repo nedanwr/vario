@@ -1,4 +1,4 @@
-package claudecode
+package localfs
 
 import (
 	"os"
@@ -10,7 +10,7 @@ import (
 
 func TestMain(m *testing.M) {
 	// Keep the stored machine identifier out of the real Vario home.
-	home, err := os.MkdirTemp("", "vario-claudecode-home")
+	home, err := os.MkdirTemp("", "vario-localfs-home")
 	if err != nil {
 		panic(err)
 	}

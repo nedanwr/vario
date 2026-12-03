@@ -4,6 +4,39 @@ Notable changes to Vario are listed here. Versions follow [Semantic Versioning](
 
 ## [Unreleased]
 
+Adds Codex as a third source. No schema migration or configuration change is needed: an existing installation keeps collecting as before, and Codex is collected only once you enable it (`vario sources add codex`; `vario doctor` mentions it when Codex is installed).
+
+### Added
+
+- **Codex source** (`codex`): collects the session rollouts of the Codex CLI, IDE extension and desktop app (`~/.codex`, or `$CODEX_HOME`), active, archived and compressed (`.jsonl.zst`), including subagents, into the existing tables: conversations, runs (turns), messages, tool calls with exit codes, reasoning summaries, errors, compactions, raw events and token usage per API response (each response counted once, in both the current rollout format and the earlier one). Enable it with `vario init` (offered when detected) or `vario sources add codex`, import history with `vario backfill --source codex`. See [docs/codex.md](docs/codex.md).
+- **No double counting with T3 Code.** T3 Code runs Codex through `codex app-server`, so its Codex threads are also Codex rollouts. T3 Code's database records them in full, including the usage of their subagents and of delegated tasks, so the Codex source skips every rollout whose originator is T3 Code. `codex` sessions started from a shell inside T3 Code record their own originator and are collected. This attribution does not depend on whether T3 Code is enabled, and `vario doctor` warns when it is not. See [Threads run by T3 Code](docs/codex.md#threads-run-by-t3-code).
+- `vario doctor` checks Codex rollouts for unreadable or undecompressable files and malformed lines.
+- `vario init` flags `--codex-path` and `--no-codex`.
+- For development: `VARIO_DEBUG=1 vario init --dry-run` runs the setup wizard against a fake, in-memory ClickHouse and a sandbox directory, keeping both between runs. The flag is hidden and refused without `VARIO_DEBUG`. See [Configuration and commands](docs/configuration.md#commands).
+
+### Changed
+
+- **Quicker `vario init`.** A new _Quick setup_, the default for a new configuration, signs in with an administrative account and creates database `vario`, a restricted user `vario` with a generated password and Vario's schema after a single review of the planned changes. It replaces about a dozen database, user, password and schema questions. The previous guided setup is still available as _Custom setup_. In the setup menu, _Manually managed_ (now _Manual_) moves from option 2 to option 3.
+- **Arrow-key menus.** In a terminal, every multiple-choice prompt (`vario init`, `vario migrate`, `vario destination switch`) is navigated with ↑/↓ (or j/k) and Enter; typing an option's number still works. Piped or redirected input keeps the numbered prompt, so scripts that answer with numbers are unaffected. `NO_COLOR` turns off the highlight. Menus taller than the window scroll.
+- **Shorter `vario init` output.** The planned ClickHouse changes are summarized in four lines (every step and its SQL is one option away), applying them prints one line unless a step fails, and a successful login check prints one line instead of the full report. `vario migrate` and `vario doctor` keep the detailed output.
+- **One question for sources.** `vario init` lists T3 Code, Claude Code and Codex with where each was found and asks once to collect from every detected source; choosing sources and locations individually is still available.
+- `vario init` no longer suggests `vario backfill` for each source: `vario run` (and the background service) imports a new source's history on its first run. It no longer suggests `vario migrate` when it has just created the schema.
+- **`vario init` offers to start collecting.** After saving, init asks whether to install and start the background service (macOS), so `vario service install` is no longer a separate step. It is never installed without asking, the question is skipped when no source is enabled or the login check failed, and `--non-interactive` never installs it. "To run in the background: vario service install" is no longer suggested on platforms without the background service.
+- **Installers are served from the website.** The install commands are now `curl -fsSL https://vario.nedanwr.dev/install | sh` and `irm https://vario.nedanwr.dev/install.ps1 | iex`. They run the same scripts; the `raw.githubusercontent.com` commands keep working.
+- Shorter wording in `vario init`: a one-line introduction, "ClickHouse URL", a two-line warning for the content-collecting modes, and the arrow-key hint shown only above the first menu.
+
+### Fixed
+
+- `vario config show` now marks deprecated settings as "# deprecated, ignored" (the note was computed but never printed).
+
+### Privacy
+
+- The collection modes apply to Codex as to the other sources. In the default `metrics` mode no prompt, reply, reasoning summary, tool input or output, branch, path, file name or agent task path is collected from rollouts. The `session_meta` line (account ids and the system prompt) is never collected, in any mode, and encrypted reasoning is never decrypted.
+
+### Known limitations
+
+- Codex thread titles are not collected. A T3 Code thread resumed in the Codex CLI is attributed to T3 Code as a whole. The full list is in [docs/codex.md](docs/codex.md#known-limitations).
+
 ## [0.1.0-beta.3]
 
 Adds Claude Code as a second source. No schema migration or configuration change is needed: an existing installation keeps collecting T3 Code as before, and Claude Code is collected only once you enable it (`vario sources add claudecode`; `vario doctor` mentions it when Claude Code is installed).

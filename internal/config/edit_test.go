@@ -256,6 +256,7 @@ func TestKeysRoundTrip(t *testing.T) {
 		"clickhouse.allow_insecure_http": "true", "spool.max_size_mb": "64",
 		"sources.t3code.enabled": "true", "sources.t3code.path": abs("/x/statev2.sqlite"),
 		"sources.claudecode.enabled": "true", "sources.claudecode.path": abs("/x/.claude/projects"),
+		"sources.codex.enabled": "true", "sources.codex.path": abs("/x/.codex"),
 	}
 	p := writeConfig(t, "[clickhouse]\nurl = \"https://ch.example.com\"\n")
 	cfg, _ := Load(p)

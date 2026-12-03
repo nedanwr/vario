@@ -54,59 +54,75 @@ need 'vario service restart'. Re-run install after moving the executable or
 switching to a different configuration file.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			mgr, err := serviceManager()
-			if err != nil {
-				return err
-			}
 			cfg, err := a.loadConfig()
 			if err != nil {
 				return err
 			}
-			if len(cfg.Sources) == 0 {
-				return withCode(ExitUsage, errors.New("no sources configured; run `vario sources add <kind>` (t3code or claudecode) first"))
-			}
-			if d := serviceDataDir(cfg); d != cfg.Collector.DataDir {
-				return withCode(ExitUsage, fmt.Errorf("the configuration leaves collector.data_dir empty, so the background service, which does not inherit $%s, "+
-					"would keep its spool, cursors and lease in %s while this shell uses %s.\nSet the directory explicitly first:\n  vario config set collector.data_dir %s",
-					config.EnvHome, d, cfg.Collector.DataDir, cfg.Collector.DataDir))
-			}
-			if _, ok := os.LookupEnv(config.EnvPassword); ok && !cfg.HasStoredPassword() {
-				fmt.Fprintf(a.stderr, "warning: $%s is set in this shell, but the background service does not inherit it and no password file exists;\n"+
-					"  store the password with `vario config set-password` so that the service can authenticate\n", config.EnvPassword)
-			}
-			exe, err := executable()
-			if err != nil {
-				return err
-			}
-			if exe, err = filepath.EvalSymlinks(exe); err != nil {
-				return err
-			}
-			if strings.Contains(exe, string(filepath.Separator)+"go-build") {
-				return withCode(ExitUsage, errors.New("refusing to install a temporary `go run` binary; build vario and run the installed executable"))
-			}
-			logs, err := logDir()
-			if err != nil {
-				return err
-			}
-			spec := service.Spec{
-				Program:    exe,
-				Args:       []string{"run", "--config", cfg.Path(), "--log-file", filepath.Join(logs, "vario.log")},
-				StdoutPath: filepath.Join(logs, "vario.stdout.log"),
-				StderrPath: filepath.Join(logs, "vario.stderr.log"),
-			}
-			if err := mgr.Install(spec); err != nil {
-				return err
-			}
-			fmt.Fprintf(a.stdout, "Installed %s\n", mgr.Definition())
-			fmt.Fprintf(a.stdout, "Executable: %s\nLogs: %s\n", exe, filepath.Join(logs, "vario.log"))
-			if st, err := mgr.Status(); err == nil && st.Running {
-				fmt.Fprintf(a.stdout, "Service is running (pid %d). Check progress with `vario status`.\n", st.PID)
-			} else {
-				fmt.Fprintln(a.stdout, "Service loaded. Check progress with `vario status`.")
-			}
-			return nil
+			return a.installService(cfg)
 		},
 	}
+}
+
+// installService installs and starts the background service for cfg,
+// reporting what it did on stdout.
+func (a *app) installService(cfg *config.Config) error {
+	mgr, err := serviceManager()
+	if err != nil {
+		return err
+	}
+	if len(cfg.Sources) == 0 {
+		return withCode(ExitUsage, errors.New("no sources configured; run `vario sources add <kind>` (t3code, claudecode or codex) first"))
+	}
+	if d := serviceDataDir(cfg); d != cfg.Collector.DataDir {
+		return withCode(ExitUsage, fmt.Errorf("the configuration leaves collector.data_dir empty, so the background service, which does not inherit $%s, "+
+			"would keep its spool, cursors and lease in %s while this shell uses %s.\nSet the directory explicitly first:\n  vario config set collector.data_dir %s",
+			config.EnvHome, d, cfg.Collector.DataDir, cfg.Collector.DataDir))
+	}
+	if _, ok := os.LookupEnv(config.EnvPassword); ok && !cfg.HasStoredPassword() {
+		fmt.Fprintf(a.stderr, "warning: $%s is set in this shell, but the background service does not inherit it and no password file exists;\n"+
+			"  store the password with `vario config set-password` so that the service can authenticate\n", config.EnvPassword)
+	}
+	exe, err := serviceExecutable()
+	if err != nil {
+		return err
+	}
+	logs, err := logDir()
+	if err != nil {
+		return err
+	}
+	spec := service.Spec{
+		Program:    exe,
+		Args:       []string{"run", "--config", cfg.Path(), "--log-file", filepath.Join(logs, "vario.log")},
+		StdoutPath: filepath.Join(logs, "vario.stdout.log"),
+		StderrPath: filepath.Join(logs, "vario.stderr.log"),
+	}
+	if err := mgr.Install(spec); err != nil {
+		return err
+	}
+	fmt.Fprintf(a.stdout, "Installed %s\n", mgr.Definition())
+	fmt.Fprintf(a.stdout, "Executable: %s\nLogs: %s\n", exe, filepath.Join(logs, "vario.log"))
+	if st, err := mgr.Status(); err == nil && st.Running {
+		fmt.Fprintf(a.stdout, "Service is running (pid %d). Check progress with `vario status`.\n", st.PID)
+	} else {
+		fmt.Fprintln(a.stdout, "Service loaded. Check progress with `vario status`.")
+	}
+	return nil
+}
+
+// serviceExecutable returns the executable the service runs. A temporary
+// `go run` binary is refused: it is deleted when go run exits.
+func serviceExecutable() (string, error) {
+	exe, err := executable()
+	if err != nil {
+		return "", err
+	}
+	if exe, err = filepath.EvalSymlinks(exe); err != nil {
+		return "", err
+	}
+	if strings.Contains(exe, string(filepath.Separator)+"go-build") {
+		return "", withCode(ExitUsage, errors.New("refusing to install a temporary `go run` binary; build vario and run the installed executable"))
+	}
+	return exe, nil
 }
 
 func (a *app) serviceUninstallCmd() *cobra.Command {

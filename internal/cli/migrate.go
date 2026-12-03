@@ -205,7 +205,7 @@ func migrate(ctx context.Context, out io.Writer, p *prompter, cfg *config.Config
 	// 4. Apply, verify, and check the collector's own access.
 	if applySchema {
 		fmt.Fprintln(out, "\nApplying schema changes:")
-		if res := applyPlan(ctx, out, admin, plan); !res.OK() {
+		if res := applyPlan(ctx, out, admin, plan, true); !res.OK() {
 			fmt.Fprintln(out, "\nFix the problem and run `vario migrate` again; completed steps are not repeated.")
 			return withCode(ExitFailure, errors.New("migration failed"))
 		}
@@ -223,7 +223,7 @@ func migrate(ctx context.Context, out io.Writer, p *prompter, cfg *config.Config
 	}
 	if applyGrants {
 		fmt.Fprintln(out, "\nGranting privileges:")
-		if res := applyPlan(ctx, out, admin, grants); !res.OK() {
+		if res := applyPlan(ctx, out, admin, grants, true); !res.OK() {
 			return withCode(ExitFailure, errors.New("granting privileges failed"))
 		}
 	}

@@ -42,8 +42,10 @@ concurrency:
 
 env:
   # Vario's own download domain (Cloudflare R2), used once the installers'
-  # DEFAULT_SOURCE is set to it; see docs/distribution.md.
-  DOWNLOAD_BASE_URL: https://vario.nedanwr.dev
+  # DEFAULT_SOURCE is set to it; see docs/distribution.md. Not
+  # vario.nedanwr.dev itself: that host is the website, which serves the
+  # installers.
+  DOWNLOAD_BASE_URL: https://downloads.vario.nedanwr.dev
 
 jobs:
   build:

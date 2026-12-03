@@ -1,9 +1,9 @@
 # Vario installer for Windows (Windows PowerShell 5.1 or PowerShell 7+).
 #
-#   irm https://raw.githubusercontent.com/nedanwr/vario/master/scripts/install.ps1 | iex
+#   irm https://vario.nedanwr.dev/install.ps1 | iex
 #
 #   # A specific version:
-#   $env:VARIO_VERSION = 'v0.1.0-beta.1'; irm https://raw.githubusercontent.com/nedanwr/vario/master/scripts/install.ps1 | iex
+#   $env:VARIO_VERSION = 'v0.1.0-beta.1'; irm https://vario.nedanwr.dev/install.ps1 | iex
 #   # or: & ([scriptblock]::Create((irm <same URL>))) -Version v0.1.0-beta.1
 #
 # Downloads a release archive (from GitHub Releases by default; see "Download
@@ -43,7 +43,7 @@ param(
 #                 serving releases/<tag>/<file> and channels/<channel>.txt.
 $DefaultSource = 'github'
 $GitHubRepo = 'nedanwr/vario'
-$InstallShCommand = 'curl -fsSL https://raw.githubusercontent.com/nedanwr/vario/master/scripts/install.sh | sh'
+$InstallShCommand = 'curl -fsSL https://vario.nedanwr.dev/install | sh'
 # GitHub endpoints; overridable (https:// only) for tests and GitHub mirrors.
 $GitHubUrl = $(if ($env:VARIO_GITHUB_URL) { $env:VARIO_GITHUB_URL } else { 'https://github.com' }).TrimEnd('/')
 $GitHubApiUrl = $(if ($env:VARIO_GITHUB_API_URL) { $env:VARIO_GITHUB_API_URL } else { 'https://api.github.com' }).TrimEnd('/')

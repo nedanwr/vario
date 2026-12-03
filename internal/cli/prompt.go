@@ -23,6 +23,7 @@ type prompter struct {
 	w           io.Writer
 	in          io.Reader
 	interactive bool
+	hinted      bool // the arrow-key hint was shown
 
 	// Interrupt handling (see trapInterrupts).
 	mu       sync.Mutex
@@ -30,6 +31,8 @@ type prompter struct {
 	notice   string
 	hidden   *term.State // terminal state to restore while echo is off
 	hiddenFd int
+	// cursorHidden is set while an arrow-key menu hides the cursor.
+	cursorHidden bool
 }
 
 func newPrompter(in io.Reader, w io.Writer, interactive bool) *prompter {
@@ -115,13 +118,18 @@ func (p *prompter) confirm(label string, def bool) (bool, error) {
 	}
 }
 
-// choose shows numbered options and returns the selected index.
+// choose shows numbered options and returns the selected index. On a
+// terminal the options are picked with the arrow keys (see chooseKeys);
+// otherwise, or if the terminal cannot be used that way, by typing a number.
 func (p *prompter) choose(label string, options []string, def int) (int, error) {
 	if !p.interactive {
 		return def, nil
 	}
 	if label != "" {
 		fmt.Fprintln(p.w, label)
+	}
+	if i, ok, err := p.chooseKeys(options, def); ok || err != nil {
+		return i, err
 	}
 	for i, o := range options {
 		mark := " "
@@ -205,6 +213,10 @@ func (p *prompter) interrupted() {
 	if p.hidden != nil {
 		_ = term.Restore(p.hiddenFd, p.hidden)
 		p.hidden = nil
+	}
+	if p.cursorHidden {
+		fmt.Fprint(p.w, "\x1b[?25h")
+		p.cursorHidden = false
 	}
 	fmt.Fprintln(p.w)
 	if p.notice != "" {

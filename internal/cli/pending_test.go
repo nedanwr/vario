@@ -19,7 +19,7 @@ import (
 // applying the plan.
 func guidedUntilApplied(url string) []string {
 	return []string{
-		url, "", "", "adminpw", // endpoint, guided, administrative user and password
+		url, "2", "", "adminpw", // endpoint, guided, administrative user and password
 		"2", "", // create database vario
 		"", "", "", "", // create user vario, generate its password, do not show it
 		"", // create the schema
@@ -64,7 +64,7 @@ func TestInitInputEndsAfterUserCreatedThenResumes(t *testing.T) {
 	fix := t3codetest.New(t)
 	ch, url := guidedFake(t)
 	// Input ends at the summary, after the user was created.
-	r := vario(t, answers(append(guidedUntilApplied(url), "", "", "")...), "init", "--t3code-path", fix.Path)
+	r := vario(t, answers(append(guidedUntilApplied(url), "", "")...), "init", "--t3code-path", fix.Path)
 	if r.code == 0 || fileExists(cfgPath) {
 		t.Fatalf("input ended before saving: %+v", r)
 	}
@@ -85,14 +85,14 @@ func TestInitInputEndsAfterUserCreatedThenResumes(t *testing.T) {
 	// The next init offers to finish the setup with it; nothing is changed in ClickHouse.
 	n := len(ch.changes())
 	r = vario(t, answers(
-		"",         // finish the setup with this user
-		"", "", "", // mode, enable T3 Code, path
+		"",     // finish the setup with this user
+		"", "", // mode, sources
 		"", // save
 	), "init", "--t3code-path", fix.Path)
 	if r.code != 0 {
 		t.Fatalf("resumed init: %+v", r)
 	}
-	for _, want := range []string{"An earlier `vario init` created ClickHouse user vario", "Verifying the login as vario", "inserts accepted",
+	for _, want := range []string{"An earlier `vario init` created ClickHouse user vario", "Verifying the login as vario", "✓ connected as vario",
 		"finishing an earlier guided setup", "✓ Configuration saved"} {
 		if !strings.Contains(r.stdout, want) {
 			t.Errorf("resumed output missing %q:\n%s", want, r.stdout)
@@ -118,7 +118,7 @@ func TestInitQuitAfterUserCreatedKeepsPassword(t *testing.T) {
 	cfgPath, _ := isolate(t)
 	fix := t3codetest.New(t)
 	_, url := guidedFake(t)
-	r := vario(t, answers(append(guidedUntilApplied(url), "", "", "",
+	r := vario(t, answers(append(guidedUntilApplied(url), "", "",
 		"5", "1", // quit, then go back to the summary
 		"5", "2", // quit for real
 	)...), "init", "--t3code-path", fix.Path)
@@ -136,7 +136,7 @@ func TestInitQuitAfterUserCreatedKeepsPassword(t *testing.T) {
 	// Going back and saving instead removes the setup copy.
 	cfgPath, _ = isolate(t)
 	_, url = guidedFake(t)
-	r = vario(t, answers(append(guidedUntilApplied(url), "", "", "", "5", "1", "1")...), "init", "--t3code-path", fix.Path)
+	r = vario(t, answers(append(guidedUntilApplied(url), "", "", "5", "1", "1")...), "init", "--t3code-path", fix.Path)
 	if r.code != 0 || !fileExists(cfgPath) || fileExists(pendingPath(cfgPath)) {
 		t.Fatalf("save after going back: %+v", r)
 	}
@@ -209,21 +209,35 @@ func TestInitDoesNotCreateUserWhosePasswordCannotBeKept(t *testing.T) {
 // A crash or SIGKILL after the password was kept but before ClickHouse
 // created the user: the next init creates it with the kept password.
 func TestInitResumesWhenUserWasNotCreated(t *testing.T) {
+	testResumeWhenUserWasNotCreated(t, false)
+}
+
+// In a dry run the resumed user is still verified against the live fake,
+// so a user that was never created is offered guided setup.
+func TestInitDryRunResumesWhenUserWasNotCreated(t *testing.T) {
+	testResumeWhenUserWasNotCreated(t, true)
+}
+
+func testResumeWhenUserWasNotCreated(t *testing.T, dryRun bool) {
 	cfgPath, _ := isolate(t)
 	fix := t3codetest.New(t)
 	ch, url := guidedFake(t)
+	if dryRun {
+		dryRunURL = url
+		t.Cleanup(func() { dryRunURL = "" })
+	}
 	st := &pendingStore{path: pendingPath(cfgPath)}
 	if err := st.put(pendingCredentials{Endpoint: url, Database: "vario", User: "vario", Password: "kept-Password-123", Generated: true, Created: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	r := vario(t, answers(
-		"",                    // finish the setup with this user
-		"",                    // the login fails: continue with the connection setup
-		"", "", "", "adminpw", // keep the endpoint, guided, administrative credentials
+		"",                     // finish the setup with this user
+		"",                     // the login fails: continue with the connection setup
+		"", "2", "", "adminpw", // keep the endpoint, guided, administrative credentials
 		"2", "", // create database vario
 		"", "", // create user vario
-		"",                 // use the kept password
-		"", "", "", "", "", // schema, apply, mode, enable T3 Code, path
+		"",             // use the kept password
+		"", "", "", "", // schema, apply, mode, sources
 		"", // save
 	), "init", "--t3code-path", fix.Path)
 	if r.code != 0 {

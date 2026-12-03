@@ -1,4 +1,4 @@
-package claudecode
+package localfs
 
 import (
 	"context"
@@ -23,12 +23,12 @@ var (
 	machineVal  string
 )
 
-// machineID returns a stable identifier of this machine, only ever hashed.
+// MachineID returns a stable identifier of this machine, only ever hashed.
 // The first resolution (the platform's machine identifier, falling back to
 // the host name) is stored in the Vario home directory and reused from then
 // on, so source identifiers, and the cursors keyed by them, survive host
 // name changes and lookups that fail or time out.
-func machineID() string {
+func MachineID() string {
 	machineOnce.Do(func() {
 		path := ""
 		if home, err := config.HomeDir(); err == nil {

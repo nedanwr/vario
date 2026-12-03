@@ -27,6 +27,8 @@ internal/collector/        sync loop, snapshot/reconcile, delivery
 internal/sources/          source interface
 internal/sources/t3code/   T3 Code adapter (read-only SQLite)
 internal/sources/claudecode/ Claude Code adapter (read-only JSONL transcripts)
+internal/sources/codex/    Codex adapter (read-only JSONL rollouts, plain and zstd-compressed)
+internal/sources/localfs/  helpers shared by the file-based adapters (shared opening, machine id)
 internal/spool/            local durable queue, cursors, fingerprints, destinations, lease
 internal/storage/clickhouse/ HTTP client, schema inspection, migrations, provisioning (admin)
 internal/privacy/          collection modes and redaction

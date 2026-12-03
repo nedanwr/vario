@@ -25,7 +25,8 @@ installed on this computer (read-only discovery) and how it is configured.
 
 Supported sources:
   t3code      T3 Code (~/.t3/userdata/statev2.sqlite)
-  claudecode  Claude Code (~/.claude/projects, or $CLAUDE_CONFIG_DIR/projects)`,
+  claudecode  Claude Code (~/.claude/projects, or $CLAUDE_CONFIG_DIR/projects)
+  codex       Codex CLI, IDE extension and app (~/.codex, or $CODEX_HOME)`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return a.sourcesOverview(cmd.Context()) },
 	}
@@ -136,8 +137,9 @@ func (a *app) sourcesDetectCmd() *cobra.Command {
 		Long: `Detect looks for supported AI applications in their default locations and
 any configured location. Sources are only read, never modified.
 
-Supported: T3 Code (~/.t3/userdata/statev2.sqlite by default) and Claude Code
-(~/.claude/projects, $CLAUDE_CONFIG_DIR/projects or ~/.config/claude/projects).`,
+Supported: T3 Code (~/.t3/userdata/statev2.sqlite by default), Claude Code
+(~/.claude/projects, $CLAUDE_CONFIG_DIR/projects or ~/.config/claude/projects)
+and Codex (~/.codex or $CODEX_HOME).`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			found := false
@@ -152,7 +154,7 @@ Supported: T3 Code (~/.t3/userdata/statev2.sqlite by default) and Claude Code
 				}
 			}
 			if !found {
-				fmt.Fprintln(a.stdout, "\nNo compatible sources found. If a source stores data elsewhere, run `vario sources add <t3code|claudecode> --path <path>`.")
+				fmt.Fprintln(a.stdout, "\nNo compatible sources found. If a source stores data elsewhere, run `vario sources add <t3code|claudecode|codex> --path <path>`.")
 			}
 			return nil
 		},
@@ -170,7 +172,7 @@ func (a *app) sourcesListCmd() *cobra.Command {
 				return err
 			}
 			if len(cfg.Sources) == 0 {
-				fmt.Fprintln(a.stdout, "No sources configured. Run `vario sources` and `vario sources add <t3code|claudecode>`.")
+				fmt.Fprintln(a.stdout, "No sources configured. Run `vario sources` and `vario sources add <t3code|claudecode|codex>`.")
 				return nil
 			}
 			store, _ := spool.OpenReadOnly(statePath(cfg))
@@ -220,7 +222,7 @@ func (a *app) sourcesAddCmd() *cobra.Command {
 	var path string
 	var disabled, force bool
 	cmd := &cobra.Command{
-		Use:   "add <t3code|claudecode>",
+		Use:   "add <t3code|claudecode|codex>",
 		Short: "Configure and enable a source",
 		Long: `Add validates that the source exists and can be read, then enables it in the
 configuration. Use --path when it is not in its default location:
@@ -228,6 +230,7 @@ configuration. Use --path when it is not in its default location:
   t3code      the path of T3 Code's statev2.sqlite
   claudecode  Claude Code's configuration directory (~/.claude, or
               $CLAUDE_CONFIG_DIR) or its projects directory
+  codex       Codex's home directory (~/.codex, or $CODEX_HOME)
 
 Enabling a source does not affect other sources or data already collected.
 The running collector picks it up after a restart; the first synchronization
@@ -282,7 +285,7 @@ reads its history in full.`,
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&path, "path", "", "source location (t3code: statev2.sqlite; claudecode: ~/.claude or its projects directory)")
+	cmd.Flags().StringVar(&path, "path", "", "source location (t3code: statev2.sqlite; claudecode: ~/.claude or its projects directory; codex: ~/.codex)")
 	cmd.Flags().BoolVar(&disabled, "disabled", false, "add the source without enabling it")
 	cmd.Flags().BoolVar(&force, "force", false, "add even if the source is missing or unreadable")
 	return cmd
