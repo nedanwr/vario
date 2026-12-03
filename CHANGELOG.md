@@ -2,7 +2,7 @@
 
 Notable changes to Vario are listed here. Versions follow [Semantic Versioning](https://semver.org); before 1.0, and especially between beta releases, minor versions and prereleases may contain incompatible changes, which are always called out in this file.
 
-## [Unreleased]
+## [0.1.0-beta.4]
 
 Adds Codex as a third source. No schema migration or configuration change is needed: an existing installation keeps collecting as before, and Codex is collected only once you enable it (`vario sources add codex`; `vario doctor` mentions it when Codex is installed).
 
@@ -117,6 +117,7 @@ First public beta. Vario is usable for day-to-day collection, but it has not yet
 
 The full list is in [docs/operations.md](https://github.com/nedanwr/vario/blob/master/docs/operations.md#current-limitations).
 
+[0.1.0-beta.4]: https://github.com/nedanwr/vario/releases/tag/v0.1.0-beta.4
 [0.1.0-beta.3]: https://github.com/nedanwr/vario/releases/tag/v0.1.0-beta.3
 [0.1.0-beta.2]: https://github.com/nedanwr/vario/releases/tag/v0.1.0-beta.2
 [0.1.0-beta.1]: https://github.com/nedanwr/vario/releases/tag/v0.1.0-beta.1
