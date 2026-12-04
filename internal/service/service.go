@@ -42,6 +42,8 @@ type Manager interface {
 	Restart() error
 	// Args returns the arguments of the installed service (after the program).
 	Args() ([]string, error)
+	// Program returns the executable the installed service runs.
+	Program() (string, error)
 	// Definition is the path of the service definition file.
 	Definition() string
 }
@@ -67,6 +69,17 @@ func (m launchdManager) Install(s Spec) error {
 func (m launchdManager) Uninstall() error { return m.a.Uninstall() }
 
 func (m launchdManager) Restart() error { return m.a.Restart() }
+
+func (m launchdManager) Program() (string, error) {
+	args, err := m.a.ProgramArguments()
+	if err != nil {
+		return "", err
+	}
+	if len(args) == 0 {
+		return "", errors.New("the service definition names no program")
+	}
+	return args[0], nil
+}
 
 func (m launchdManager) Args() ([]string, error) {
 	args, err := m.a.ProgramArguments()

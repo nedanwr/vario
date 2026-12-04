@@ -171,32 +171,43 @@ that a broken configuration does not stop a working collector.`,
 			if !st.Installed {
 				return withCode(ExitUsage, errors.New("the service is not installed; run `vario service install`"))
 			}
-			path, err := a.resolveConfigPath()
+			path, err := a.restartService(mgr)
 			if err != nil {
-				return withCode(ExitUsage, err)
-			}
-			if args, err := mgr.Args(); err == nil {
-				if p := service.ConfigPath(args); p != "" {
-					path = p
-				}
-			}
-			cfg, err := config.Load(path)
-			if err == nil {
-				err = cfg.Validate()
-			}
-			if err != nil {
-				return withCode(ExitUsage, fmt.Errorf("not restarting: the configuration used by the service (%s) is invalid:\n  %s", path, strings.ReplaceAll(err.Error(), "\n", "\n  ")))
-			}
-			if err := mgr.Restart(); err != nil {
-				if errors.Is(err, service.ErrNotLoaded) {
-					return fmt.Errorf("the service is installed but not loaded; run `vario service install` to load it")
-				}
 				return err
 			}
 			fmt.Fprintf(a.stdout, "Restarted the background service with %s\n", config.DisplayPath(path))
 			return nil
 		},
 	}
+}
+
+// restartService restarts the installed service after checking that the
+// configuration it uses is valid, so that a broken configuration does not stop
+// a working collector. It returns that configuration's path.
+func (a *app) restartService(mgr service.Manager) (string, error) {
+	path, err := a.resolveConfigPath()
+	if err != nil {
+		return "", withCode(ExitUsage, err)
+	}
+	if args, err := mgr.Args(); err == nil {
+		if p := service.ConfigPath(args); p != "" {
+			path = p
+		}
+	}
+	cfg, err := config.Load(path)
+	if err == nil {
+		err = cfg.Validate()
+	}
+	if err != nil {
+		return path, withCode(ExitUsage, fmt.Errorf("not restarting: the configuration used by the service (%s) is invalid:\n  %s", path, strings.ReplaceAll(err.Error(), "\n", "\n  ")))
+	}
+	if err := mgr.Restart(); err != nil {
+		if errors.Is(err, service.ErrNotLoaded) {
+			return path, fmt.Errorf("the service is installed but not loaded; run `vario service install` to load it")
+		}
+		return path, err
+	}
+	return path, nil
 }
 
 func (a *app) serviceStatusCmd() *cobra.Command {

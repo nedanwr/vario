@@ -112,12 +112,13 @@ func mode(t *testing.T, p string) os.FileMode {
 type fakeService struct {
 	pid                int
 	installed, running bool
+	program            string
 	args               []string
 	restarts           int
 }
 
 func (f *fakeService) Install(s service.Spec) error {
-	f.installed, f.running, f.args = true, true, s.Args
+	f.installed, f.running, f.program, f.args = true, true, s.Program, s.Args
 	return nil
 }
 func (f *fakeService) Uninstall() error { f.installed, f.running = false, false; return nil }
@@ -136,6 +137,12 @@ func (f *fakeService) Args() ([]string, error) {
 		return nil, service.ErrNotInstalled
 	}
 	return f.args, nil
+}
+func (f *fakeService) Program() (string, error) {
+	if !f.installed {
+		return "", service.ErrNotInstalled
+	}
+	return f.program, nil
 }
 func (f *fakeService) Definition() string { return "/fake/io.github.nedanwr.vario.plist" }
 

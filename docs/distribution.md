@@ -215,6 +215,7 @@ The switch is staged, because the installers' default is public as soon as it re
    - Set `DEFAULT_SOURCE` / `$DefaultSource` to the same URL.
    - Update `INSTALL_SH_COMMAND`, `INSTALL_PS1_COMMAND` and `$InstallShCommand`, and the usage comments at the top of each file.
    - In `scripts/release/test-installers.sh`, update the "Defaults" check, which pins `github` on purpose.
+   - `vario update` downloads from GitHub Releases too (`internal/selfupdate`); switch it to the mirror in the same release.
 5. **Seed the mirror** with the newest published release, and any older ones that should stay installable with `--version`. For each, download its assets from GitHub and, with the R2 credentials, run `TAG=<tag> DIST_DIR=<assets> INSTALLERS_DIR=<branch>/scripts scripts/release/r2-publish.sh upload`, then the same with `promote`. Run `promote` for the newest last; it creates `channels/*.txt` and the root installers.
    - `INSTALLERS_DIR` must be the branch's switched installers: `r2-publish.sh` refuses installers that do not download from the mirror. The mirror's `releases/<tag>/install.*` of a seeded release are therefore not the copies attached on GitHub.
    - The checksums must match the GitHub assets. Older releases that are not seeded can only be installed with `--source github`.

@@ -102,7 +102,7 @@ ClickHouse for analysis. Data goes only to the destination you configure.`,
 	}
 	root.PersistentFlags().StringVar(&a.configPath, "config", "", "configuration file (default: $VARIO_CONFIG, else $VARIO_HOME/config.toml, else ~/.vario/config.toml)")
 	root.PersistentFlags().BoolVarP(&a.verbose, "verbose", "v", false, "enable debug logging")
-	root.AddCommand(a.initCmd(), a.sourcesCmd(), a.backfillCmd(), a.runCmd(), a.statusCmd(), a.doctorCmd(), a.migrateCmd(), a.destinationCmd(), a.serviceCmd(), a.configCmd(), a.versionCmd())
+	root.AddCommand(a.initCmd(), a.sourcesCmd(), a.backfillCmd(), a.runCmd(), a.statusCmd(), a.doctorCmd(), a.migrateCmd(), a.destinationCmd(), a.serviceCmd(), a.configCmd(), a.updateCmd(), a.versionCmd())
 	return root
 }
 

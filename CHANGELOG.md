@@ -4,6 +4,10 @@ Notable changes to Vario are listed here. Versions follow [Semantic Versioning](
 
 ## [Unreleased]
 
+### Added
+
+- **`vario update`** updates Vario to the newest release on the installed version's channel (stable for a stable release, beta otherwise) and restarts the background service if it runs the updated executable. Like the installers, it verifies the download against the release's SHA-256 checksums and checks that the new binary runs and reports the expected version before replacing anything. `--check` only reports whether an update is available, `--version` picks a release, and downgrades are refused. See [Upgrading](docs/operations.md#upgrading).
+
 ### Fixed
 
 - **Large backlogs no longer stall on a slow link.** Inserts were limited only by row count (`clickhouse.max_insert_rows`), so a backlog of large rows, such as the raw events of a Codex or Claude Code history, could be sent as one insert of tens of MiB that never finished within `clickhouse.timeout` and was retried indefinitely. Inserts are now also limited to 8 MB uncompressed by the new setting `clickhouse.max_insert_mb`; a single larger row is still sent on its own. Rows queued before upgrading are grouped under the new limit too. Nothing is lost or counted twice: a retry after a timed-out insert may store rows a second time, which the `*_latest` views count once, as before.

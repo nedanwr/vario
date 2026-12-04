@@ -116,7 +116,7 @@ Without an action, `vario destination pending` lists each destination that holds
 
 ## Upgrading
 
-Upgrades between beta releases are applied in place: replace the binary, run `vario migrate` if `vario doctor` or the collector reports that the schema needs it, and restart the service (`vario service restart`). Steps that need more than that are listed in the [changelog](../CHANGELOG.md). Downgrading to an earlier version is not supported.
+Upgrades between beta releases are applied in place: `vario update` replaces the binary with the newest release and restarts the background service (re-running the installer and then `vario service restart` does the same). Run `vario migrate` if `vario doctor` or the collector reports that the schema needs it. Steps that need more than that are listed in the [changelog](../CHANGELOG.md). Downgrading to an earlier version is not supported.
 
 ### Upgrading from a development build
 

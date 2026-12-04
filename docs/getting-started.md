@@ -21,7 +21,7 @@ It detects your OS and CPU (amd64 or arm64), installs the newest **beta** (the d
 | Install directory | `~/.local/bin` | `%LOCALAPPDATA%\Programs\Vario` |
 | `PATH` | printed instructions if the directory is missing; startup files are never edited | added to your user `PATH` (`-NoModifyPath` to skip) |
 
-No administrator rights are needed, and the installer never touches `~/.vario` or installs or starts the background service. Re-running it upgrades an existing installation in place. It does nothing if that version is already installed, and refuses to downgrade. Options (`install.sh` / `install.ps1`, or the environment variable):
+No administrator rights are needed, and the installer never touches `~/.vario` or installs or starts the background service. Re-running it upgrades an existing installation in place. It does nothing if that version is already installed, and refuses to downgrade. Once installed, `vario update` does the same and also restarts the background service (see [Upgrading](operations.md#upgrading)). Options (`install.sh` / `install.ps1`, or the environment variable):
 
 - `--version v0.1.0-beta.4` / `-Version`, `VARIO_VERSION`: install a specific version (this also avoids the GitHub API, which allows 60 anonymous requests an hour per address)
 - `--channel stable` / `-Channel`, `VARIO_CHANNEL`: follow the stable channel once there is a stable release
